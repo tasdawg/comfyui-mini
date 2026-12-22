@@ -39,6 +39,7 @@
         .bar-btn:active { transform: scale(.97); }
         .bar-btn.primary { background: var(--accent2); border-color: var(--accent2); color: #fff; }
         .bar-btn.primary:hover { background: var(--accent); }
+        .bar-btn[aria-pressed="true"] { background: var(--accent2); border-color: var(--accent2); color: #fff; }
         .bar-btn.danger { color: #f87171; }
         .bar-btn.danger:hover { background: #450a0a; }
 
@@ -205,7 +206,8 @@
             <button id="btn-open" class="bar-btn" aria-label="Open workflow from library">Open</button>
             <button id="btn-save" class="bar-btn" aria-label="Save workflow to library">Save</button>
             <button id="btn-export" class="bar-btn" aria-label="Export workflow JSON file">Export</button>
-            <button id="btn-reset" class="bar-btn danger" aria-label="Reset to seed workflow">Reset</button>
+            <button id="btn-remap" class="bar-btn" aria-pressed="false" aria-label="Toggle remap mode: off means tapping sockets traces their wires">Remap</button>
+            <button id="btn-reset" class="bar-btn danger" aria-label="Reset to an empty canvas, optionally saving to the library first">Reset</button>
         </div>
         <div class="bar-search">
             <input id="top-search" type="search" placeholder="Search the board, or the catalogue to add…" aria-label="Search nodes on the board and in the catalogue" autocomplete="off">
@@ -318,7 +320,8 @@
     let schemas = {};        // class_type -> object_info entry (session cache)
     let nodeIndex = null;    // [{c, d, cat}] trimmed catalogue for search
     let wiring = null;       // {fromId, outIdx, type} while connecting
-    let selectedEdge = null; // edgeKey of the wire whose flow pulse is on
+    let remapMode = false;   // off = taps trace wires; on = taps disconnect / start wires
+    const selectedEdges = new Set(); // edgeKeys whose flow pulse is on
     let toastTimer = null;
     let edgeRaf = 0;
 
@@ -457,7 +460,7 @@
     function render(opts) {
         computeSocketHues();
         const keys = new Set(allEdges().map(edgeKey));
-        if (selectedEdge && !keys.has(selectedEdge)) selectedEdge = null;
+        for (const k of [...selectedEdges]) if (!keys.has(k)) selectedEdges.delete(k);
         els.cards.innerHTML = "";
         for (const id of state.order) {
             if (!state.nodes[id]) continue;
@@ -711,7 +714,7 @@
                 if (cls) p.setAttribute("class", cls);
                 return p;
             };
-            const sel = selectedEdge === edgeKey(w.e);
+            const sel = selectedEdges.has(edgeKey(w.e));
             const glow = mk("edge-glow" + (sel ? " sel" : ""), 6, sel ? 0.3 : 0.14);
             glow.style.animationDelay = (i * 0.35) + "s"; // staggered breathing so the pulse travels down the lines
             svg.append(glow, mk(null, 2, 0.85));
@@ -727,7 +730,7 @@
             hit.setAttribute("tabindex", "0");
             hit.setAttribute("role", "button");
             hit.setAttribute("aria-label", "Trace the wire from " + nodeTitle(w.e.from) + " to " + w.e.key.replace(/_/g, " ") + " on " + nodeTitle(w.e.to));
-            const toggle = () => { selectedEdge = selectedEdge === edgeKey(w.e) ? null : edgeKey(w.e); scheduleEdges(); };
+            const toggle = () => { const k = edgeKey(w.e); if (selectedEdges.has(k)) selectedEdges.delete(k); else selectedEdges.add(k); scheduleEdges(); };
             hit.onclick = toggle;
             hit.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); hit.click(); } });
             svg.appendChild(hit);
@@ -769,7 +772,22 @@
     }
 
     // ================= WIRING =================
+    // trace: pulse the flow on the given wires (same effect as tapping a line)
+    function traceEdges(ks, emptyMsg) {
+        const present = ks.filter((k) => allEdges().some((e) => edgeKey(e) === k));
+        if (!present.length) { if (emptyMsg) toast(emptyMsg); return; }
+        selectedEdges.clear();
+        for (const k of present) selectedEdges.add(k);
+        scheduleEdges();
+    }
     function onOutputTap(id, outIdx, type) {
+        if (!remapMode) {
+            traceEdges(
+                allEdges().filter((e) => e.from === id && e.outIdx === outIdx).map(edgeKey),
+                '"' + nodeTitle(id) + '" has no wire on that output — tap Remap to connect it'
+            );
+            return;
+        }
         if (wiring && wiring.fromId === id && wiring.outIdx === outIdx) { cancelWiring(); return; }
         wiring = { fromId: id, outIdx, type };
         els.bannerText.textContent = 'Wiring ' + type + ' from "' + nodeTitle(id) + '" — tap a glowing input';
@@ -784,6 +802,12 @@
     function onInputTap(id, key) {
         const node = state.nodes[id];
         const val = (node.inputs || {})[key];
+        if (!remapMode) {
+            // safety: a stray tap never changes the graph — it just traces the wire
+            if (isLink(val)) traceEdges([edgeKey({ from: String(val[0]), outIdx: val[1], to: id, key })], null);
+            else toast('"' + key.replace(/_/g, " ") + '" is unconnected — tap Remap, then tap a source output');
+            return;
+        }
         if (wiring) {
             const ci = inputTypeOf(id, key);
             if (!typesCompatible(ci.type, wiring.type)) {
@@ -1100,7 +1124,8 @@
         if (e.key === "Escape") {
             if (!els.search.classList.contains("hidden") || !els.open.classList.contains("hidden") || !els.conn.classList.contains("hidden")) closeSheets();
             else if (!els.topPanel.classList.contains("hidden")) hideTopSearch();
-            else cancelWiring();
+            else if (wiring) cancelWiring();
+            else if (remapMode) { remapMode = false; $("btn-remap").setAttribute("aria-pressed", "false"); toast("Remap off — tapping sockets traces their wires"); }
         }
     });
 
@@ -1221,6 +1246,13 @@
         a.remove();
         setTimeout(() => URL.revokeObjectURL(a.href), 4000);
         toast("Exported " + name + ".json (API format)");
+    };
+
+    $("btn-remap").onclick = () => {
+        remapMode = !remapMode;
+        $("btn-remap").setAttribute("aria-pressed", String(remapMode));
+        if (remapMode) toast("Remap on — tap an input to disconnect, an output to start a wire");
+        else { cancelWiring(); toast("Remap off — tapping sockets traces their wires"); }
     };
 
     $("btn-reset").onclick = async () => {
