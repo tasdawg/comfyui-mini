@@ -228,7 +228,10 @@ let currentOnPick = null;      // (filename, meta) => void
 let currentMeta = { source: '' };
 let popState = { type: 'input', path: '', multi: false };
 let popImages = [];            // images of the current listing (tile index -> img)
-let popSelected = new Map();   // filename -> {filename, type, path} in multi mode
+let popSelected = new Map();   // selKey -> {filename, type, path, subfolder} in multi mode
+// Selections survive folder navigation, so the key includes the folder: the
+// same basename in two folders must stay two distinct selections.
+function selKey(img) { return (img.path !== undefined ? img.path : popState.path || '') + '::' + img.filename; }
 let lbState = { img: null, busy: false };
 let prevFocus = null;
 let pasteListener = null;
@@ -417,7 +420,7 @@ function syncMultiTiles() {
     if (!dom) return;
     dom.popBody.querySelectorAll('.imgk-tile').forEach((t) => {
         const img = t.__img;
-        if (img) t.classList.toggle('imgk-sel', popSelected.has(img.filename));
+        if (img) t.classList.toggle('imgk-sel', popSelected.has(selKey(img)));
     });
 }
 function updatePopFoot() {
@@ -506,13 +509,16 @@ function renderGrid(images) {
             im.src = '/mini/thumb?filename=' + encodeURIComponent(img.filename) + '&path=' + encodeURIComponent(popState.path) + '&type=' + popState.type + '&size=240';
             tile.appendChild(im);
             if (popState.multi) {
-                tile.classList.toggle('imgk-sel', popSelected.has(img.filename));
-                tile.setAttribute('aria-pressed', popSelected.has(img.filename) ? 'true' : 'false');
+                tile.classList.toggle('imgk-sel', popSelected.has(selKey(img)));
+                tile.setAttribute('aria-pressed', popSelected.has(selKey(img)) ? 'true' : 'false');
                 tile.onclick = () => {
-                    if (popSelected.has(img.filename)) popSelected.delete(img.filename);
-                    else popSelected.set(img.filename, { filename: img.filename, type: popState.type, path: popState.path });
-                    tile.classList.toggle('imgk-sel', popSelected.has(img.filename));
-                    tile.setAttribute('aria-pressed', popSelected.has(img.filename) ? 'true' : 'false');
+                    const k = selKey(img);
+                    if (popSelected.has(k)) popSelected.delete(k);
+                    // Remember WHERE the file lives: the same basename can exist
+                    // in several folders, and staging (bridge) needs the subfolder.
+                    else popSelected.set(k, { filename: img.filename, type: popState.type, path: popState.path, subfolder: img.subfolder || popState.path || '' });
+                    tile.classList.toggle('imgk-sel', popSelected.has(k));
+                    tile.setAttribute('aria-pressed', popSelected.has(k) ? 'true' : 'false');
                     updatePopFoot();
                 };
             } else {
@@ -558,11 +564,14 @@ function closeLightbox() {
 async function onPickTap() {
     if (!dom || !lbState.img || lbState.busy) return;
     const img = lbState.img;
-    if (popState.type === 'input') {
+    const sub = img.subfolder || popState.path || '';
+    if (popState.type === 'input' && !sub) {
+        // Already at the input root — LoadImage resolves it directly.
         finishPick(img.filename, { source: 'input' });
         return;
     }
-    // Output image: bridge it into the input folder so LoadImage can resolve it.
+    // Subfolder input pick, or any output/temp pick: stage it into the input
+    // ROOT first (with its real subfolder) so LoadImage can resolve the name.
     lbState.busy = true;
     dom.pickBtn.disabled = true;
     dom.pickBtn.innerHTML = '<span>Copying to input…</span>';
@@ -570,11 +579,11 @@ async function onPickTap() {
         const res = await fetch('/mini/bridge_image', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ filename: img.filename, subfolder: img.subfolder || popState.path || '', type: 'output' }),
+            body: JSON.stringify({ filename: img.filename, subfolder: sub, type: popState.type }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.filename) throw new Error(data.error || ('HTTP ' + res.status));
-        finishPick(data.filename, { source: 'output', original: img.filename });
+        finishPick(data.filename, { source: popState.type, original: img.filename });
     } catch (e) {
         lbState.busy = false;
         dom.pickBtn.disabled = false;

@@ -3050,24 +3050,55 @@ function startBatch() {
     openBatchPicker((list) => { runBatch(list); });
 }
 async function bridgePick(it) {
-    // Output/temp picks must live in the input folder for LoadImage to resolve.
-    if (!it.type || it.type === 'input') return it.filename;
+    // LoadImage only resolves names at the INPUT root, so anything living
+    // elsewhere (output, temp, or an input SUBFOLDER) must be staged there
+    // first — WITH its real subfolder, or a same-named file at the root would
+    // be picked up instead (the "wrong image" bug).
+    const sub = it.subfolder || it.path || '';
+    if ((!it.type || it.type === 'input') && !sub) return it.filename;
     const res = await fetch('/mini/bridge_image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filename: it.filename, subfolder: it.subfolder || '', type: it.type })
+        body: JSON.stringify({ filename: it.filename, subfolder: sub, type: it.type || 'input' })
     });
-    if (!res.ok) throw new Error('bridge HTTP ' + res.status);
+    if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error || ('bridge HTTP ' + res.status));
+    }
     const data = await res.json();
     return data.filename;
+}
+
+// Tiny transient toast — the run page has no terminal panel, so user-facing
+// failures (batch staging, etc.) surface here instead of vanishing into the
+// browser console.
+function showToast(msg, kind) {
+    let t = document.getElementById('mini-toast');
+    if (!t) {
+        t = document.createElement('div');
+        t.id = 'mini-toast';
+        document.body.appendChild(t);
+    }
+    t.textContent = msg;
+    t.className = (kind === 'error' ? 'mini-toast-err ' : '') + 'mini-toast-show';
+    clearTimeout(t.__timer);
+    t.__timer = setTimeout(() => { t.className = t.className.replace('mini-toast-show', '').trim(); }, 4500);
 }
 async function runBatch(list) {
     const images = [];
     for (const it of list) {
         try { images.push(await bridgePick(it)); }
-        catch (e) { logTerminal(`Could not stage ${it.filename}: ${e.message}`, 'error'); }
+        catch (e) {
+            logTerminal(`Could not stage ${it.filename}: ${e.message}`, 'error');
+            showToast(`Could not stage ${it.filename}: ${e.message}`, 'error');
+        }
     }
-    if (!images.length) { logTerminal('Batch: no images selected', 'warn'); return; }
+    if (!images.length) {
+        logTerminal('Batch: no images selected', 'warn');
+        showToast('Batch: no images could be staged', 'error');
+        return;
+    }
+    showToast(`Batching ${images.length} image(s)…`);
     batchState = { active: true, cancel: false, images, idx: 0, results: [] };
     const reel = document.getElementById('batch-reel');
     if (reel) reel.classList.remove('hidden');
@@ -3122,6 +3153,7 @@ async function runBatch(list) {
     batchState.active = false;
     hideRunPill();
     logTerminal(wasCancelled ? 'Batch cancelled' : `Batch finished: ${batchState.results.length} result(s)`, wasCancelled ? 'warn' : 'success');
+    showToast(wasCancelled ? 'Batch cancelled' : `Batch finished: ${batchState.results.length} result(s)`);
     notifyDone(`Batch of ${images.length} image(s) finished`);
 }
 function queueBatchPass(filename) {

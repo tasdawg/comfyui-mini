@@ -661,29 +661,35 @@ async def bridge_image(request):
         
         if not filename: return web.json_response({"error": "No filename"}, status=400)
 
-        # Resolve Source
+        # Resolve Source (output / temp, or an input SUBFOLDER)
+        input_dir = folder_paths.get_input_directory()
         if folder_type == "output":
             src_dir = folder_paths.get_output_directory()
-        else:
+        elif folder_type == "temp":
             src_dir = folder_paths.get_temp_directory()
-            
+        else:
+            src_dir = input_dir
+
         src_path = os.path.join(src_dir, subfolder, filename)
-        
-        # Resolve Dest (Input)
-        input_dir = folder_paths.get_input_directory()
-        dest_path = os.path.join(input_dir, filename) 
-        
+
+        # Resolve Dest (Input root)
+        dest_path = os.path.join(input_dir, filename)
+
+        # Already sitting at the input root? Nothing to copy.
+        if os.path.abspath(src_path) == os.path.abspath(dest_path):
+            return web.json_response({"filename": filename})
+
+        if not os.path.exists(src_path):
+            return web.json_response({"error": "Source file not found"}, status=404)
+
         # Handle collision with timestamp
         if os.path.exists(dest_path):
             base, ext = os.path.splitext(filename)
             dest_path = os.path.join(input_dir, f"{base}_{int(time.time())}{ext}")
-            
-        if os.path.exists(src_path):
-            shutil.copy(src_path, dest_path)
-            print(f"[ComfyMini] Bridged image {filename} to Input folder.")
-            return web.json_response({"filename": os.path.basename(dest_path)})
-            
-        return web.json_response({"error": "Source file not found"}, status=404)
+
+        shutil.copy(src_path, dest_path)
+        print(f"[ComfyMini] Bridged image {filename} (from {folder_type}/{subfolder or 'root'}) to Input folder.")
+        return web.json_response({"filename": os.path.basename(dest_path)})
     except Exception as e:
         return web.json_response({"error": str(e)}, status=500)
 

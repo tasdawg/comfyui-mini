@@ -80,6 +80,11 @@
         .node-run-thumbs img { height: 54px; width: auto; border-radius: 6px; border: 1px solid #27272a; cursor: pointer; flex-shrink: 0; }
         .node-run-thumbs img:hover { border-color: #3b82f6; }
 
+        /* --- transient toast (no terminal panel on this page) --- */
+        #mini-toast { position: fixed; top: 96px; left: 50%; transform: translateX(-50%) translateY(-8px); z-index: 95; max-width: 86vw; background: #121212; border: 1px solid #27272a; color: #d4d4d8; border-radius: 8px; padding: 8px 12px; font-size: 10px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s ease, transform .2s ease; box-shadow: 0 4px 16px rgba(0,0,0,.5); }
+        #mini-toast.mini-toast-show { opacity: 1; transform: translateX(-50%) translateY(0); }
+        #mini-toast.mini-toast-err { border-color: #7f1d1d; color: #fca5a5; }
+
         /* --- done-ping toggle --- */
         .notify-btn.notify-on { color: #3b82f6; }
         .notify-btn.notify-on svg { filter: drop-shadow(0 0 4px rgba(59,130,246,.6)); }
