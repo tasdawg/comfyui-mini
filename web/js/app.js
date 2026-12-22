@@ -1812,7 +1812,9 @@ async function renderControls() {
             const node = loadedWorkflow[item.id];
             if (!node || !node.class_type) continue;
             if (!item.visible && !isEditMode) continue;
-            if (isNodeInGroup(item.id)) continue;
+            // Nodes inside groups stay in view: their card is the only place to
+            // reach every input (e.g. adding a second input of the same node to
+            // the group). The group card shows its quick copy on top.
 
             let def = objectInfo[node.class_type] || await getObjectInfo(node.class_type);
             
@@ -2151,23 +2153,6 @@ function drawRunEdges() {
     const links = collectLinks();
     if (!links.length) return;
 
-    // Per-socket hues in render order (inputs then outputs of each card), so wires
-    // stroke as a gradient between their two ends like the node builder.
-    const hues = {};
-    let hueK = 0;
-    for (const card of cont.querySelectorAll('.compact-card[data-id]')) {
-        const id = card.dataset.id;
-        const node = loadedWorkflow[id];
-        if (!node) continue;
-        for (const [key, val] of Object.entries(node.inputs || {})) {
-            if (Array.isArray(val) && val.length >= 2 && typeof val[0] === 'string') hues['in:' + id + ':' + key] = RUN_PALETTE[hueK++ % RUN_PALETTE.length];
-        }
-        const info = objectInfo[node.class_type];
-        const outN = info && Array.isArray(info.output) ? info.output.length : 0;
-        for (let o = 0; o < outN; o++) hues['out:' + id + ':' + o] = RUN_PALETTE[hueK++ % RUN_PALETTE.length];
-    }
-    const hueOf = (k) => hues[k] || '#3b82f6';
-
     // Linked-input index per node (stagger of the input elbows on one card).
     const linkKeysOf = {};
     for (const l of links) {
@@ -2187,12 +2172,15 @@ function drawRunEdges() {
     if (!wires.length) return;
     wires.sort((w, z) => (w.y1 - z.y1) || (w.y2 - z.y2));
 
-    const defs = document.createElementNS(NS, 'defs');
-    svg.appendChild(defs);
-    const laneBase = Math.min(...wires.map(w => w.x1)) - 6;
+    // One shared lane: parallel verticals stack over each other so the gutter
+    // stays narrow and the cards keep their width on small phones.
+    const laneBase = Math.min(...wires.map(w => w.x1)) - 8;
 
     wires.forEach((w, i) => {
-        const laneX = laneBase - (i % 5) * 7;
+        const laneX = laneBase;
+        // Each wire gets its own solid colour (palette first, then golden-angle
+        // hues beyond it) so the stacked lines stay tellable apart.
+        const col = i < RUN_PALETTE.length ? RUN_PALETTE[i] : 'hsl(' + Math.round((i * 137.508) % 360) + ' 75% 60%)';
         const dir = w.y2 >= w.y1 ? 1 : -1;
         const r = 5;
         const d = 'M ' + w.x1 + ' ' + w.y1 +
@@ -2201,22 +2189,6 @@ function drawRunEdges() {
             ' L ' + laneX + ' ' + (w.y2 - dir * r) +
             ' Q ' + laneX + ' ' + w.y2 + ' ' + (laneX + r) + ' ' + w.y2 +
             ' L ' + w.x2 + ' ' + w.y2;
-        const gid = 'wg' + i;
-        const grad = document.createElementNS(NS, 'linearGradient');
-        grad.setAttribute('id', gid);
-        grad.setAttribute('gradientUnits', 'userSpaceOnUse');
-        grad.setAttribute('x1', String(w.x1)); grad.setAttribute('y1', String(w.y1));
-        grad.setAttribute('x2', String(w.x2)); grad.setAttribute('y2', String(w.y2));
-        const st1 = document.createElementNS(NS, 'stop');
-        st1.setAttribute('offset', '0%');
-        st1.setAttribute('stop-color', hueOf('out:' + w.l.from + ':' + w.l.outIdx));
-        const st2 = document.createElementNS(NS, 'stop');
-        st2.setAttribute('offset', '100%');
-        st2.setAttribute('stop-color', hueOf('in:' + w.l.to + ':' + w.l.key));
-        grad.append(st1, st2);
-        defs.appendChild(grad);
-        const col = 'url(#' + gid + ')';
-
         const mk = (cls, width, opacity) => {
             const p = document.createElementNS(NS, 'path');
             p.setAttribute('d', d);
