@@ -1,0 +1,31 @@
+{
+  "1": {
+    "inputs": {
+      "image": "Qwen-resample_00060_.png"
+    },
+    "class_type": "LoadImage"
+  },
+  "2": {
+    "inputs": {
+      "H": 0,
+      "S": -255,
+      "V": 0,
+      "image": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "LayerColor: HSV"
+  },
+  "3": {
+    "inputs": {
+      "filename_prefix": "bw",
+      "images": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "SaveImage"
+  },
+  "_mini_origin": "BlackAndWhite.json"
+}

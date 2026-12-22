@@ -1,0 +1,17 @@
+{
+  "1": {
+    "_meta": {
+      "title": "Load Image"
+    }
+  },
+  "2": {
+    "_meta": {
+      "title": "Desaturate (dzNodes HSV)"
+    }
+  },
+  "3": {
+    "_meta": {
+      "title": "Save B&W"
+    }
+  }
+}
