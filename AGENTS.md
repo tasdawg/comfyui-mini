@@ -14,6 +14,7 @@ Internal ComfyUI custom-node module. Mobile/tablet-friendly web UI for running C
   - `automation.html` — automation runner (separate `/prompt` flow).
   - `gallery.html` — output/input browser: folder navigation, breadcrumbs, WebP thumbnails, favorites, and "send to workflow".
   - `editor.html` — layout editor.
+  - `shared/nodes.html` — mobile node builder: vertical top-to-bottom node cards (inputs top / outputs bottom), bezier SVG links between sockets, tap-to-wire with type-compatibility highlighting, search-to-add fed by a cached `/object_info` class index, per-type schema fetches (same `mini_oi_*` localStorage cache as app.js), reorder/rename/delete with undo, save/open via existing `/mini/save_library` + `/mini/get_workflow` + `/mini/list_workflows`, JSON export. Self-contained HTML+JS served from the static mount at `/mini/shared/nodes.html` — no routes, no `__init__.py` changes. Linked as "Nodes" in the shared header. Drafts persist in `localStorage` (`mini_nodes_draft_v1`).
   - `shared/header.html`, `shared/footer.html` — shared nav/footer fragments injected into the pages (the header's desktop nav must render; a past bug had a contradictory `md:hidden`/`hidden md:flex` pair that hid it).
   - `workflow.json` + `workflow.meta.json` — **active** workflow being edited. Logic and metadata are split into separate files for clean editing.
   - `layout.json` — UI layout state (node positions, visibility, heights).
