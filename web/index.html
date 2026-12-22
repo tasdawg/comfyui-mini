@@ -15,6 +15,22 @@
         textarea.input-dark { flex: 1; resize: none; height: 100%; }
         ::-webkit-scrollbar { width: 4px; }
         ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 2px; }
+
+        /* Wire rails — elbow lines down left lanes between cards (node-builder functions,
+           run-page geometry). Cards shift right to open a lane gutter; chrome untouched. */
+        #controls-container { position: relative; }
+        #controls-container .compact-card { margin-left: 46px; }
+        #run-edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+        #run-edges .edge-hit { pointer-events: stroke; cursor: pointer; }
+        .edge-flow { stroke-dasharray: 6 12; animation: flowDash .7s linear infinite; }
+        @keyframes flowDash { to { stroke-dashoffset: -18; } }
+        .edge-haze { animation: hazePulse 1.4s ease-in-out infinite; }
+        @keyframes hazePulse { 0%, 100% { opacity: .10; } 50% { opacity: .28; } }
+        .edge-glow { animation: glowPulse 2.6s ease-in-out infinite; }
+        .edge-glow.sel { animation-name: glowPulseSel; }
+        @keyframes glowPulse { 0%, 100% { opacity: .30; } 50% { opacity: .07; } }
+        @keyframes glowPulseSel { 0%, 100% { opacity: .45; } 50% { opacity: .15; } }
+        @media (prefers-reduced-motion: reduce) { .edge-flow { animation: none; } .edge-haze { animation: none; opacity: .2; } .edge-glow { animation: none; } }
         .edit-btn { @apply p-1.5 rounded bg-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-700 transition-colors; }
 
         /* Terminal Console */
@@ -61,6 +77,7 @@
     </div>
 
     <main class="flex-1 overflow-y-auto p-2 pb-[8rem] relative w-full space-y-2" id="main-scroll">
+        <!-- Wire rails: elbow connections between node cards (same functions as the node builder) -->
         <div class="compact-card min-h-[300px] flex items-center justify-center relative overflow-hidden group">
             <img id="result-image" class="max-h-[50vh] w-full object-contain opacity-50 transition-opacity cursor-pointer" src="" alt="">
             <img id="preview-image" class="absolute inset-0 w-full h-full object-contain hidden pointer-events-none" src="" alt="Live preview">
@@ -80,7 +97,9 @@
                 </button>
             </div>
         </div>
-        <div id="controls-container" class="space-y-2"></div>
+        <div id="controls-container" class="space-y-2">
+            <svg id="run-edges" aria-hidden="true"></svg>
+        </div>
     </main>
 
     <div id="image-modal" class="fixed inset-0 z-[100] bg-black/95 backdrop-blur hidden flex items-center justify-center p-2 opacity-0 transition-opacity duration-300">

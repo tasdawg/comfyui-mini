@@ -568,6 +568,7 @@ async function checkBackendForNodes() {
     if (!loadedWorkflow) return;
     const neededTypes = new Set();
     for (const [id, node] of Object.entries(loadedWorkflow)) {
+        if (id.startsWith('_')) continue;   // meta keys (_mini_origin etc.) are not nodes
         if (node && node.class_type) {
             neededTypes.add(node.class_type);
         } else {
@@ -731,6 +732,7 @@ async function init() {
     setupMainPageModal();
     setupCompareOverlay();
     setupPreviewMinimap();
+    window.addEventListener('resize', scheduleRunEdges);
 
     // --- Terminal Toggle & Clear ---
     if (els.termToggle) {
@@ -1405,7 +1407,9 @@ function getSortedNodes() {
 
     console.log(`[DEBUG] Final Display List Count: ${displayList.length}`);
     console.groupEnd();
-    return displayList;
+    // Pull the graph order from the workflow's links, not raw file order:
+    // every card renders after the nodes that feed it (stable within ties).
+    return topoSortList(displayList);
 }
 
 export function createInputDOM(node, key, val, def, isGroupNode = false, groupInputRef = null) {
@@ -1532,7 +1536,9 @@ export function createInputDOM(node, key, val, def, isGroupNode = false, groupIn
 async function renderControls() {
     if (!els.controls) return;
     const scrollTop = els.controls.scrollTop;
+    const edgesSvg = document.getElementById('run-edges');
     els.controls.innerHTML = '';
+    if (edgesSvg) els.controls.appendChild(edgesSvg);   // keep the wire svg alive across re-renders
     
     // --- HEADER ---
     const controlsHeader = document.createElement('div');
@@ -2063,6 +2069,189 @@ async function renderControls() {
     
     // Load thumbnails for any LoadImage nodes that have images loaded
     setTimeout(loadNodeThumbnails, 50);
+
+    // Draw the elbow wires between cards (thumbnails/heights settle a beat later).
+    scheduleRunEdges();
+    setTimeout(scheduleRunEdges, 350);
+}
+
+// --- GRAPH STRUCTURE (ComfyUI workflow format) ---
+// The workflow file stores connections as link arrays: inputs.key = [nodeId, slot].
+// The run page used to drop those arrays and show cards in raw file order, so the
+// graph read wrong (a Preview could sit above the node that feeds it). These
+// helpers pull the real node structure out of the file: links first, then a
+// stable topological order so every card renders after its sources.
+const RUN_PALETTE = ["#3b82f6", "#22c55e", "#f59e0b", "#ec4899", "#14b8a6", "#a855f7", "#38bdf8", "#f97316", "#6366f1", "#eab308"];
+let runSelectedEdges = new Set();   // edgeKeys whose flow pulse is on
+let runEdgeRaf = 0;
+
+// Real nodes only: skip `_`-prefixed meta keys (_mini_origin etc.) and anything
+// without a class_type.
+function graphEntries() {
+    return Object.entries(loadedWorkflow).filter(([id, n]) => !id.startsWith('_') && n && typeof n === 'object' && n.class_type);
+}
+// Every connection in the graph: { from, outIdx, to, key }.
+function collectLinks() {
+    const links = [];
+    for (const [id, node] of graphEntries()) {
+        for (const [key, val] of Object.entries(node.inputs || {})) {
+            if (Array.isArray(val) && val.length >= 2 && typeof val[0] === 'string' && !val[0].startsWith('_') && loadedWorkflow[val[0]]) {
+                links.push({ from: val[0], outIdx: Number(val[1]) || 0, to: id, key });
+            }
+        }
+    }
+    return links;
+}
+// Stable topological sort over the display list: a node moves after everything
+// that feeds it; ties keep the base (layout/file) order; cycles keep base order.
+function topoSortList(list) {
+    const idx = new Set(list.map(it => it.id));
+    const deps = new Map();
+    for (const l of collectLinks()) {
+        if (!idx.has(l.to) || !idx.has(l.from) || l.from === l.to) continue;
+        if (!deps.has(l.to)) deps.set(l.to, new Set());
+        deps.get(l.to).add(l.from);
+    }
+    const done = new Set();
+    const out = [];
+    const remaining = list.slice();
+    while (remaining.length) {
+        let i = remaining.findIndex(it => {
+            const d = deps.get(it.id);
+            return !d || [...d].every(s => done.has(s));
+        });
+        if (i === -1) { out.push(...remaining); break; }   // cycle: keep base order
+        const [it] = remaining.splice(i, 1);
+        out.push(it); done.add(it.id);
+    }
+    return out;
+}
+
+// --- WIRE RAILS (elbow lines between cards, node-builder functions) ---
+const runEdgeKey = (l) => l.from + ':' + l.outIdx + ':' + l.to + ':' + l.key;
+function scheduleRunEdges() {
+    if (!els.controls) return;
+    if (runEdgeRaf) cancelAnimationFrame(runEdgeRaf);
+    runEdgeRaf = requestAnimationFrame(() => { runEdgeRaf = 0; drawRunEdges(); });
+}
+// Which rendered card represents a node: its own card, or the group card when the
+// node's inputs live inside a group (group section keeps working untouched).
+function runCardFor(nodeId) {
+    if (!els.controls) return null;
+    const own = els.controls.querySelector(`.compact-card[data-id="${CSS.escape(nodeId)}"]`);
+    if (own) return own;
+    const g = customGroups.find(gr => gr.inputs.some(i => i.nodeId === nodeId));
+    return g ? els.controls.querySelector(`.compact-card[data-group-id="${CSS.escape(g.id)}"]`) : null;
+}
+function drawRunEdges() {
+    const svg = document.getElementById('run-edges');
+    const cont = els.controls;
+    if (!svg || !cont) return;
+    svg.innerHTML = '';
+    const links = collectLinks();
+    if (!links.length) return;
+
+    // Per-socket hues in render order (inputs then outputs of each card), so wires
+    // stroke as a gradient between their two ends like the node builder.
+    const hues = {};
+    let hueK = 0;
+    for (const card of cont.querySelectorAll('.compact-card[data-id]')) {
+        const id = card.dataset.id;
+        const node = loadedWorkflow[id];
+        if (!node) continue;
+        for (const [key, val] of Object.entries(node.inputs || {})) {
+            if (Array.isArray(val) && val.length >= 2 && typeof val[0] === 'string') hues['in:' + id + ':' + key] = RUN_PALETTE[hueK++ % RUN_PALETTE.length];
+        }
+        const info = objectInfo[node.class_type];
+        const outN = info && Array.isArray(info.output) ? info.output.length : 0;
+        for (let o = 0; o < outN; o++) hues['out:' + id + ':' + o] = RUN_PALETTE[hueK++ % RUN_PALETTE.length];
+    }
+    const hueOf = (k) => hues[k] || '#3b82f6';
+
+    // Linked-input index per node (stagger of the input elbows on one card).
+    const linkKeysOf = {};
+    for (const l of links) {
+        if (!linkKeysOf[l.to]) linkKeysOf[l.to] = [];
+        if (!linkKeysOf[l.to].includes(l.key)) linkKeysOf[l.to].push(l.key);
+    }
+
+    const NS = 'http://www.w3.org/2000/svg';
+    const wires = [];
+    for (const l of links) {
+        const a = runCardFor(l.from), b = runCardFor(l.to);
+        if (!a || !b || a === b) continue;                       // hidden / same card: no wire
+        const y1 = a.offsetTop + 16 + l.outIdx * 7;              // header centre of the source card
+        const y2 = b.offsetTop + 16 + (linkKeysOf[l.to] || []).indexOf(l.key) * 7;
+        wires.push({ l, x1: a.offsetLeft, x2: b.offsetLeft, y1, y2 });
+    }
+    if (!wires.length) return;
+    wires.sort((w, z) => (w.y1 - z.y1) || (w.y2 - z.y2));
+
+    const defs = document.createElementNS(NS, 'defs');
+    svg.appendChild(defs);
+    const laneBase = Math.min(...wires.map(w => w.x1)) - 6;
+
+    wires.forEach((w, i) => {
+        const laneX = laneBase - (i % 5) * 7;
+        const dir = w.y2 >= w.y1 ? 1 : -1;
+        const r = 5;
+        const d = 'M ' + w.x1 + ' ' + w.y1 +
+            ' L ' + (laneX + r) + ' ' + w.y1 +
+            ' Q ' + laneX + ' ' + w.y1 + ' ' + laneX + ' ' + (w.y1 + dir * r) +
+            ' L ' + laneX + ' ' + (w.y2 - dir * r) +
+            ' Q ' + laneX + ' ' + w.y2 + ' ' + (laneX + r) + ' ' + w.y2 +
+            ' L ' + w.x2 + ' ' + w.y2;
+        const gid = 'wg' + i;
+        const grad = document.createElementNS(NS, 'linearGradient');
+        grad.setAttribute('id', gid);
+        grad.setAttribute('gradientUnits', 'userSpaceOnUse');
+        grad.setAttribute('x1', String(w.x1)); grad.setAttribute('y1', String(w.y1));
+        grad.setAttribute('x2', String(w.x2)); grad.setAttribute('y2', String(w.y2));
+        const st1 = document.createElementNS(NS, 'stop');
+        st1.setAttribute('offset', '0%');
+        st1.setAttribute('stop-color', hueOf('out:' + w.l.from + ':' + w.l.outIdx));
+        const st2 = document.createElementNS(NS, 'stop');
+        st2.setAttribute('offset', '100%');
+        st2.setAttribute('stop-color', hueOf('in:' + w.l.to + ':' + w.l.key));
+        grad.append(st1, st2);
+        defs.appendChild(grad);
+        const col = 'url(#' + gid + ')';
+
+        const mk = (cls, width, opacity) => {
+            const p = document.createElementNS(NS, 'path');
+            p.setAttribute('d', d);
+            p.setAttribute('fill', 'none');
+            p.setAttribute('stroke', col);
+            p.setAttribute('stroke-width', String(width));
+            p.setAttribute('stroke-linecap', 'round');
+            p.setAttribute('opacity', String(opacity));
+            if (cls) p.setAttribute('class', cls);
+            return p;
+        };
+        const sel = runSelectedEdges.has(runEdgeKey(w.l));
+        const glow = mk('edge-glow' + (sel ? ' sel' : ''), 6, sel ? 0.3 : 0.14);
+        glow.style.animationDelay = (i * 0.35) + 's';   // staggered breathing down the lanes
+        svg.append(glow, mk(null, 2, 0.85));
+        if (sel) {
+            const flow = mk('edge-flow', 2.5, 0.95);
+            flow.setAttribute('stroke', '#ffffff');
+            svg.append(mk('edge-haze', 9, 0.18), flow);
+        }
+        // Wide invisible tap target: tapping a wire pulses its flow (trace it).
+        const hit = mk(null, 16, 0);
+        hit.setAttribute('class', 'edge-hit');
+        hit.setAttribute('stroke', 'rgba(0,0,0,0)');
+        hit.setAttribute('tabindex', '0');
+        hit.setAttribute('role', 'button');
+        hit.setAttribute('aria-label', 'Trace the wire from node ' + w.l.from + ' to ' + w.l.key.replace(/_/g, ' ') + ' on node ' + w.l.to);
+        hit.onclick = () => {
+            const k = runEdgeKey(w.l);
+            if (runSelectedEdges.has(k)) runSelectedEdges.delete(k); else runSelectedEdges.add(k);
+            drawRunEdges();
+        };
+        hit.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); hit.click(); } });
+        svg.appendChild(hit);
+    });
 }
 
 // --- GROUPING FUNCTIONS ---
