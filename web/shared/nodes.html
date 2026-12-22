@@ -51,6 +51,11 @@
         @keyframes flowDash { to { stroke-dashoffset: -18; } }
         .edge-haze { animation: hazePulse 1.4s ease-in-out infinite; }
         @keyframes hazePulse { 0%, 100% { opacity: .10; } 50% { opacity: .28; } }
+        /* every wire's glow breathes solid -> haze (attribute opacity is the reduced-motion fallback) */
+        .edge-glow { animation: glowPulse 2.6s ease-in-out infinite; }
+        .edge-glow.sel { animation-name: glowPulseSel; }
+        @keyframes glowPulse { 0%, 100% { opacity: .30; } 50% { opacity: .07; } }
+        @keyframes glowPulseSel { 0%, 100% { opacity: .45; } 50% { opacity: .15; } }
         #cards { position: relative; display: flex; flex-direction: column; gap: 38px; max-width: 560px; margin: 0 auto; }
         #graph-empty { text-align: center; color: var(--muted); font-size: 11px; padding: 40px 16px; }
         #graph-empty.hidden { display: none; }
@@ -93,7 +98,7 @@
         .socket.dimmed { opacity: .3; }
         .socket.wiring { border-color: var(--accent); animation: pulse 1.1s ease-in-out infinite; }
         @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(59,130,246,.5); } 50% { box-shadow: 0 0 0 5px rgba(59,130,246,0); } }
-        @media (prefers-reduced-motion: reduce) { .socket.wiring { animation: none; } .node-card.fresh { animation: none; } .node-card.flash .node-body { animation: none; } .edge-flow { animation: none; } .edge-haze { animation: none; opacity: .2; } }
+        @media (prefers-reduced-motion: reduce) { .socket.wiring { animation: none; } .node-card.fresh { animation: none; } .node-card.flash .node-body { animation: none; } .edge-flow { animation: none; } .edge-haze { animation: none; opacity: .2; } .edge-glow { animation: none; } }
 
         .widget-row { display: flex; align-items: center; gap: 8px; padding: 4px 10px; }
         .widget-label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; width: 104px; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -426,7 +431,8 @@
     function loadDraft() {
         try {
             const d = JSON.parse(localStorage.getItem(LS_DRAFT) || "null");
-            if (d && d.nodes && Array.isArray(d.order) && d.order.length) return d;
+            // an intentionally emptied canvas is a valid draft — only a missing/corrupt entry falls back to the seed
+            if (d && d.nodes && Array.isArray(d.order)) return d;
         } catch (e) { /* ignore */ }
         return null;
     }
@@ -706,7 +712,9 @@
                 return p;
             };
             const sel = selectedEdge === edgeKey(w.e);
-            svg.append(mk(null, 6, sel ? 0.3 : 0.14), mk(null, 2, 0.85));
+            const glow = mk("edge-glow" + (sel ? " sel" : ""), 6, sel ? 0.3 : 0.14);
+            glow.style.animationDelay = (i * 0.35) + "s"; // staggered breathing so the pulse travels down the lines
+            svg.append(glow, mk(null, 2, 0.85));
             if (sel) {
                 const flow = mk("edge-flow", 2.5, 0.95);
                 flow.setAttribute("stroke", "#ffffff");
@@ -1174,11 +1182,7 @@
         return payload;
     }
 
-    $("btn-save").onclick = async () => {
-        const def = (state.name || "node-workflow").replace(/\.json$/, "");
-        const name = prompt("Save to library as:", def);
-        if (name === null) return;
-        const fname = (name.trim() ? name.trim() : def) + ".json";
+    async function saveToLibrary(fname) {
         try {
             const res = await fetch("/mini/save_library", {
                 method: "POST",
@@ -1191,9 +1195,19 @@
             updateStats();
             saveDraft();
             toast('Saved "' + fname + '" to library — runnable from the Run page');
+            return true;
         } catch (e) {
             toast("Save failed: " + e.message, null, null, 5000);
+            return false;
         }
+    }
+
+    $("btn-save").onclick = async () => {
+        const def = (state.name || "node-workflow").replace(/\.json$/, "");
+        const name = prompt("Save to library as:", def);
+        if (name === null) return;
+        const base = (name.trim() ? name.trim() : def).replace(/\.json$/i, "");
+        await saveToLibrary(base + ".json");
     };
 
     $("btn-export").onclick = () => {
@@ -1209,13 +1223,23 @@
         toast("Exported " + name + ".json (API format)");
     };
 
-    $("btn-reset").onclick = () => {
-        if (!confirm("Reset the board to the seed workflow? Your current layout is discarded.")) return;
-        state = { nodes: JSON.parse(JSON.stringify(SEED_WORKFLOW)), order: SEED_ORDER.slice(), name: "" };
+    $("btn-reset").onclick = async () => {
+        if (!state.order.length) { toast("Canvas is already empty"); return; }
+        let fname = null;
+        if (confirm("Clear the canvas? Save this workflow to the library first?")) {
+            const def = (state.name || "node-workflow").replace(/\.json$/, "");
+            const name = prompt("Save to library as:", def);
+            if (name === null) return; // cancelled — keep the board as-is
+            fname = (name.trim() ? name.trim() : def).replace(/\.json$/i, "") + ".json";
+        }
+        if (fname && !(await saveToLibrary(fname))) {
+            if (!confirm("Save failed — clear the canvas anyway?")) return;
+        }
+        state = { nodes: {}, order: [], name: "" };
         cancelWiring();
         render();
         window.scrollTo({ top: 0 });
-        toast("Reset to seed workflow");
+        toast("Canvas cleared — tap ＋ Add or search to build");
     };
 
     // ================= SHARED HEADER / FOOTER =================
