@@ -1,0 +1,26 @@
+{
+    "name": "ComfyUI Mini",
+    "short_name": "Mini",
+    "description": "Mobile-friendly runner for ComfyUI workflows",
+    "start_url": "/mini/run",
+    "scope": "/mini/",
+    "display": "standalone",
+    "orientation": "portrait",
+    "background_color": "#09090b",
+    "theme_color": "#09090b",
+    "icons": [
+        { "src": "/custom_auth/mini/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+        { "src": "/custom_auth/mini/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+        { "src": "/custom_auth/mini/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    ],
+    "share_target": {
+        "action": "/mini/share_capture",
+        "method": "POST",
+        "enctype": "multipart/form-data",
+        "params": {
+            "files": [
+                { "name": "image", "accept": ["image/*"] }
+            ]
+        }
+    }
+}

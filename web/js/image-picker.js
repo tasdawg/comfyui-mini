@@ -67,6 +67,16 @@ const CSS = `
 .imgk-more { display: block; width: 100%; margin-top: 8px; background: #121212; border: 1px solid #27272a; border-radius: 8px; color: #a1a1aa; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; padding: 9px; cursor: pointer; }
 .imgk-more:hover { border-color: #3f3f46; color: #e4e4e7; }
 
+/* ---- multi-select (batch) mode ---- */
+.imgk-tile.imgk-sel { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59,130,246,.45); }
+.imgk-tile.imgk-sel::after { content: '✓'; position: absolute; top: 4px; right: 4px; width: 18px; height: 18px; background: #3b82f6; color: #fff; border-radius: 999px; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.imgk-pop-foot { flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid #27272a; background: rgba(9,9,11,.95); }
+.imgk-pop-count { font-size: 10px; color: #a1a1aa; flex: 1; }
+.imgk-queue { background: #3b82f6; color: #fff; border: none; border-radius: 8px; padding: 8px 14px; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; cursor: pointer; }
+.imgk-queue:hover { background: #2563eb; }
+.imgk-clear { background: #121212; color: #a1a1aa; border: 1px solid #27272a; border-radius: 8px; padding: 8px 10px; font-size: 10px; font-weight: 700; text-transform: uppercase; cursor: pointer; }
+.imgk-clear:hover { color: #e4e4e7; border-color: #3f3f46; }
+
 /* ---- lightbox with the PICK THIS IMAGE overlay pill ---- */
 .imgk-lb { position: fixed; inset: 0; z-index: 140; background: rgba(0,0,0,.92); display: flex; flex-direction: column; }
 .imgk-lb-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 12px; position: relative; }
@@ -127,17 +137,9 @@ function ensureDom() {
     const status = el('div', 'imgk-status imgk-hidden');
     sheet.appendChild(status);
 
-    const mkOpt = (icon, title, sub, act) => {
-        const b = el('button', 'imgk-opt', icon + '<span class="imgk-opt-t">' + title + '<span class="imgk-opt-s">' + sub + '</span></span>');
-        b.type = 'button';
-        b.dataset.act = act;
-        return b;
-    };
+    // Option buttons are rebuilt per open (setOptions) so callers can pass
+    // their own list (e.g. the batch picker's two browse options).
     const opts = el('div');
-    opts.appendChild(mkOpt(ICON.paste, 'Paste from clipboard', 'Use the image currently on your clipboard', 'paste'));
-    opts.appendChild(mkOpt(ICON.upload, 'Upload from device', 'Choose a photo or image file', 'upload'));
-    opts.appendChild(mkOpt(ICON.folder, 'Browse input folder', 'Images already uploaded to ComfyUI', 'browse-input'));
-    opts.appendChild(mkOpt(ICON.folder, 'Browse output folder', 'Generated images (copied to input when picked)', 'browse-output'));
     sheet.appendChild(opts);
 
     const pasteZone = el('textarea', 'imgk-paste-zone imgk-hidden');
@@ -166,6 +168,15 @@ function ensureDom() {
     popPanel.appendChild(folders);
     const popBody = el('div', 'imgk-pop-body');
     popPanel.appendChild(popBody);
+    // multi-select (batch) footer: count + clear + queue
+    const foot = el('div', 'imgk-pop-foot imgk-hidden');
+    const popCount = el('span', 'imgk-pop-count', '');
+    const clearBtn = el('button', 'imgk-clear', 'Clear');
+    const queueBtn = el('button', 'imgk-queue', 'Queue');
+    clearBtn.type = 'button';
+    queueBtn.type = 'button';
+    foot.append(popCount, clearBtn, queueBtn);
+    popPanel.appendChild(foot);
     pop.appendChild(popPanel);
     document.body.appendChild(pop);
 
@@ -186,15 +197,38 @@ function ensureDom() {
     lb.append(stage, bar);
     document.body.appendChild(lb);
 
-    dom = { scrim, sheet, status, opts, pasteZone, xBtn, pop, popTitle, crumbs, popX, folders, popBody, lb, lbImg, lbX, pickBtn, lbName };
+    dom = { scrim, sheet, status, opts, pasteZone, xBtn, pop, popTitle, crumbs, popX, folders, popBody, foot, popCount, clearBtn, queueBtn, lb, lbImg, lbX, pickBtn, lbName };
     wireStaticEvents();
     return dom;
+}
+
+// ---- sheet option lists ----
+const DEFAULT_OPTIONS = [
+    { icon: ICON.paste, title: 'Paste from clipboard', sub: 'Use the image currently on your clipboard', act: 'paste' },
+    { icon: ICON.upload, title: 'Upload from device', sub: 'Choose a photo or image file', act: 'upload' },
+    { icon: ICON.folder, title: 'Browse input folder', sub: 'Images already uploaded to ComfyUI', act: 'browse-input' },
+    { icon: ICON.folder, title: 'Browse output folder', sub: 'Generated images (copied to input when picked)', act: 'browse-output' },
+];
+let currentOptions = DEFAULT_OPTIONS;
+let currentOnPickMany = null;
+
+function setOptions(list) {
+    const d = ensureDom();
+    d.opts.innerHTML = '';
+    for (const def of list) {
+        const b = el('button', 'imgk-opt', def.icon + '<span class="imgk-opt-t">' + def.title + '<span class="imgk-opt-s">' + def.sub + '</span></span>');
+        b.type = 'button';
+        b.dataset.act = def.act;
+        d.opts.appendChild(b);
+    }
 }
 
 // ---- state ----
 let currentOnPick = null;      // (filename, meta) => void
 let currentMeta = { source: '' };
-let popState = { type: 'input', path: '' };
+let popState = { type: 'input', path: '', multi: false };
+let popImages = [];            // images of the current listing (tile index -> img)
+let popSelected = new Map();   // filename -> {filename, type, path} in multi mode
 let lbState = { img: null, busy: false };
 let prevFocus = null;
 let pasteListener = null;
@@ -212,10 +246,27 @@ function wireStaticEvents() {
         const b = e.target.closest('button[data-act]');
         if (!b) return;
         const act = b.dataset.act;
+        const def = currentOptions.find((o) => o.act === act);
+        if (def && typeof def.run === 'function') { def.run(); return; }
         if (act === 'paste') doPaste();
         else if (act === 'upload') doUploadClick();
         else if (act === 'browse-input') openBrowse('input');
         else if (act === 'browse-output') openBrowse('output');
+        else if (act === 'browse-input-multi') openBrowse('input', true);
+        else if (act === 'browse-output-multi') openBrowse('output', true);
+    });
+    d.clearBtn.addEventListener('click', () => {
+        popSelected.clear();
+        syncMultiTiles();
+        updatePopFoot();
+    });
+    d.queueBtn.addEventListener('click', () => {
+        if (!popState.multi || !popSelected.size) return;
+        const list = [...popSelected.values()];
+        const cb = currentOnPickMany;
+        closePopup();
+        closeSheet();
+        if (cb) cb(list);
     });
     d.popX.addEventListener('click', closePopup);
     d.lbX.addEventListener('click', closeLightbox);
@@ -241,9 +292,13 @@ function showPasteFallback() {
     setTimeout(() => { dom.pasteZone.focus(); dom.pasteZone.select(); }, 30);
 }
 
-export function openImageSheet(onPick) {
+export function openImageSheet(onPick, cfg) {
     const d = ensureDom();
+    cfg = cfg || {};
     currentOnPick = typeof onPick === 'function' ? onPick : null;
+    currentOnPickMany = typeof cfg.onPickMany === 'function' ? cfg.onPickMany : null;
+    currentOptions = Array.isArray(cfg.options) && cfg.options.length ? cfg.options : DEFAULT_OPTIONS;
+    setOptions(currentOptions);
     currentMeta = { source: '' };
     prevFocus = document.activeElement;
     setStatus('');
@@ -333,10 +388,13 @@ function uploadBlob(blob, name, source) {
 }
 
 // ---- gallery popup ----
-function openBrowse(type) {
+function openBrowse(type, multi) {
     const d = ensureDom();
-    popState = { type, path: '' };
-    d.popTitle.textContent = type === 'input' ? 'Browse — Input' : 'Browse — Output';
+    popState = { type, path: '', multi: !!multi };
+    popImages = [];
+    popSelected.clear();
+    d.popTitle.textContent = (type === 'input' ? 'Browse — Input' : 'Browse — Output') + (multi ? ' — select many' : '');
+    d.foot.classList.toggle('imgk-hidden', !multi);
     d.pop.classList.remove('imgk-hidden');
     loadListing();
 }
@@ -348,6 +406,26 @@ function closePopup() {
     dom.folders.innerHTML = '';
     dom.folders.classList.add('imgk-hidden');
     dom.crumbs.innerHTML = '';
+    dom.foot.classList.add('imgk-hidden');
+    popState.multi = false;
+    popSelected.clear();
+    popImages = [];
+}
+
+// ---- multi-select helpers ----
+function syncMultiTiles() {
+    if (!dom) return;
+    dom.popBody.querySelectorAll('.imgk-tile').forEach((t) => {
+        const img = t.__img;
+        if (img) t.classList.toggle('imgk-sel', popSelected.has(img.filename));
+    });
+}
+function updatePopFoot() {
+    if (!dom) return;
+    dom.popCount.textContent = popSelected.size + ' selected';
+    dom.queueBtn.textContent = 'Queue ' + popSelected.size;
+    dom.queueBtn.disabled = popSelected.size === 0;
+    dom.queueBtn.style.opacity = popSelected.size === 0 ? '.5' : '1';
 }
 
 async function loadListing() {
@@ -357,9 +435,12 @@ async function loadListing() {
         const res = await fetch('/mini/files?type=' + popState.type + '&path=' + encodeURIComponent(popState.path));
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
+        popImages = Array.isArray(data.images) ? data.images : [];
+        // selections made in other folders survive navigation
         renderCrumbs(data.path || popState.path);
         renderFolders(Array.isArray(data.folders) ? data.folders : []);
-        renderGrid(Array.isArray(data.images) ? data.images : []);
+        renderGrid(popImages);
+        if (popState.multi) { syncMultiTiles(); updatePopFoot(); }
     } catch (e) {
         d.popBody.innerHTML = '<div class="imgk-pop-note">Could not load this folder</div>';
     }
@@ -417,13 +498,26 @@ function renderGrid(images) {
             const tile = el('button', 'imgk-tile');
             tile.type = 'button';
             tile.title = img.filename;
+            tile.__img = img;
             const im = new Image();
             im.loading = 'lazy';
             im.decoding = 'async';
             im.alt = img.filename;
             im.src = '/mini/thumb?filename=' + encodeURIComponent(img.filename) + '&path=' + encodeURIComponent(popState.path) + '&type=' + popState.type + '&size=240';
             tile.appendChild(im);
-            tile.onclick = () => openLightbox(img);
+            if (popState.multi) {
+                tile.classList.toggle('imgk-sel', popSelected.has(img.filename));
+                tile.setAttribute('aria-pressed', popSelected.has(img.filename) ? 'true' : 'false');
+                tile.onclick = () => {
+                    if (popSelected.has(img.filename)) popSelected.delete(img.filename);
+                    else popSelected.set(img.filename, { filename: img.filename, type: popState.type, path: popState.path });
+                    tile.classList.toggle('imgk-sel', popSelected.has(img.filename));
+                    tile.setAttribute('aria-pressed', popSelected.has(img.filename) ? 'true' : 'false');
+                    updatePopFoot();
+                };
+            } else {
+                tile.onclick = () => openLightbox(img);
+            }
             grid.appendChild(tile);
         }
     };
@@ -500,4 +594,15 @@ function finishPick(filename, meta) {
 
 function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// ---- batch picker: two browse options, multi-select gallery, list back ----
+export function openBatchPicker(onPickMany) {
+    openImageSheet(null, {
+        onPickMany,
+        options: [
+            { icon: ICON.folder, title: 'Batch from input folder', sub: 'Select many uploaded images', act: 'browse-input-multi' },
+            { icon: ICON.folder, title: 'Batch from output folder', sub: 'Select many generated images (bridged to input)', act: 'browse-output-multi' },
+        ],
+    });
 }

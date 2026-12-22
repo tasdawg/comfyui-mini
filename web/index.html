@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Comfy Mini</title>
+    <link rel="manifest" href="/custom_auth/mini/manifest.webmanifest">
+    <meta name="theme-color" content="#09090b">
+    <link rel="apple-touch-icon" href="/custom_auth/mini/icons/icon-192.png">
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
         body { background-color: #000000; color: #d4d4d8; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; height: 100vh; height: 100dvh; }
@@ -53,6 +56,56 @@
         .compare-slider::-webkit-slider-thumb:active { cursor: grabbing; background: #dbeafe; }
         .compare-slider::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 2px solid #3b82f6; box-shadow: 0 1px 4px rgba(0,0,0,.6); cursor: grab; }
         .compare-slider::-moz-range-track { height: 4px; border-radius: 2px; background: #27272a; }
+
+        /* --- persistent run pill --- */
+        #run-pill { position: fixed; top: 88px; left: 50%; transform: translateX(-50%); z-index: 80; display: flex; align-items: center; gap: 7px; background: rgba(18,18,18,.95); border: 1px solid #27272a; border-radius: 999px; padding: 5px 12px; box-shadow: 0 4px 16px rgba(0,0,0,.5); backdrop-filter: blur(4px); }
+        #run-pill.hidden { display: none; }
+        .run-pill-dot { width: 7px; height: 7px; border-radius: 999px; background: #3b82f6; animation: pillpulse 1.2s ease-in-out infinite; flex-shrink: 0; }
+        @keyframes pillpulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+        #run-pill-label { font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: #d4d4d8; white-space: nowrap; }
+        .run-pill-track { width: 64px; height: 4px; background: #27272a; border-radius: 999px; overflow: hidden; flex-shrink: 0; }
+        #run-pill-bar { display: block; height: 100%; width: 0%; background: #3b82f6; border-radius: 999px; transition: width .25s ease; }
+        #run-pill-pct { font-size: 9px; font-family: ui-monospace, monospace; color: #60a5fa; min-width: 26px; text-align: right; }
+
+        /* --- looks (preset chips) --- */
+        .preset-chip { display: inline-flex; align-items: center; gap: 3px; background: #121212; border: 1px solid #27272a; color: #a1a1aa; border-radius: 999px; padding: 3px 8px; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; cursor: pointer; white-space: nowrap; }
+        .preset-chip:hover { border-color: #3f3f46; color: #e4e4e7; }
+        .preset-chip .preset-x { color: #52525b; font-size: 11px; line-height: 1; }
+        .preset-chip .preset-x:hover { color: #f87171; }
+        .preset-chip.preset-add { border-style: dashed; color: #60a5fa; }
+        .preset-chip.preset-add:hover { border-color: #3b82f6; }
+
+        /* --- per-card run/peek output thumbs --- */
+        .node-run-thumbs { display: flex; gap: 6px; padding: 6px 10px; overflow-x: auto; border-bottom: 1px solid #18181b; flex-shrink: 0; }
+        .node-run-thumbs img { height: 54px; width: auto; border-radius: 6px; border: 1px solid #27272a; cursor: pointer; flex-shrink: 0; }
+        .node-run-thumbs img:hover { border-color: #3b82f6; }
+
+        /* --- done-ping toggle --- */
+        .notify-btn.notify-on { color: #3b82f6; }
+        .notify-btn.notify-on svg { filter: drop-shadow(0 0 4px rgba(59,130,246,.6)); }
+
+        /* --- batch reel --- */
+        #batch-reel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; background: #09090b; border-top: 1px solid #27272a; box-shadow: 0 -6px 24px rgba(0,0,0,.55); padding-bottom: env(safe-area-inset-bottom, 0px); }
+        #batch-reel.hidden { display: none; }
+        .batch-reel-head { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-bottom: 1px solid #18181b; }
+        .batch-reel-title { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .1em; color: #a1a1aa; }
+        .batch-reel-prog { font-size: 10px; font-family: ui-monospace, monospace; color: #60a5fa; }
+        .batch-reel-btn { background: #121212; border: 1px solid #27272a; color: #a1a1aa; border-radius: 6px; padding: 4px 10px; font-size: 9px; font-weight: 700; text-transform: uppercase; cursor: pointer; }
+        .batch-reel-btn:hover { color: #e4e4e7; border-color: #3f3f46; }
+        .batch-reel-btn.danger:hover { color: #f87171; border-color: #7f1d1d; }
+        .batch-reel-strip { display: flex; gap: 8px; overflow-x: auto; padding: 8px 10px; }
+        .batch-card { flex-shrink: 0; width: 108px; background: #121212; border: 1px solid #27272a; border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; }
+        .batch-card.batch-kept { border-color: #3b82f6; box-shadow: 0 0 0 1px rgba(59,130,246,.4); }
+        .batch-card.batch-err { border-color: #7f1d1d; }
+        .batch-card-img { width: 100%; height: 78px; object-fit: cover; display: block; background: #09090b; }
+        .batch-card-none { display: flex; align-items: center; justify-content: center; color: #f87171; font-size: 18px; }
+        .batch-card-name { font-size: 8px; color: #71717a; padding: 4px 6px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .batch-card-err-msg { font-size: 8px; color: #f87171; padding: 0 6px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .batch-card-btns { display: flex; border-top: 1px solid #27272a; }
+        .batch-card-btns button { flex: 1; background: none; border: none; color: #71717a; font-size: 9px; font-weight: 700; padding: 5px 0; cursor: pointer; }
+        .batch-keep:hover { color: #facc15; }
+        .batch-keep.on { color: #facc15; }
+        .batch-drop:hover { color: #f87171; }
     </style>
 </head>
 <body class="w-full flex flex-col overflow-hidden text-xs">
@@ -64,12 +117,23 @@
             <h1 id="header-title" class="font-semibold text-zinc-300 truncate tracking-tight uppercase">MINI RUNNER</h1>
         </div>
         <div class="flex items-center gap-3 shrink-0">
+            <button id="notify-btn" class="notify-btn text-zinc-500 hover:text-blue-400 p-2" title="Notify me when a run finishes" aria-label="Toggle done-ping notifications"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"></path></svg></button>
+            <button id="batch-btn" class="text-zinc-500 hover:text-blue-400 p-2" title="Batch reel — run this workflow over many images" aria-label="Open batch picker"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg></button>
             <button id="edit-btn" class="text-zinc-500 hover:text-blue-400 p-2" title="Edit Layout"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg></button>
             <button id="save-layout-btn" class="hidden bg-green-700 hover:bg-green-600 text-white font-bold py-1 px-2 rounded text-[10px] uppercase">SAVE UI</button>
             <button id="generate-btn" class="bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-bold py-1 px-3 rounded shadow transition-all flex items-center gap-1 text-[10px] tracking-wider uppercase">ROLL</button>
             <button id="interrupt-btn" class="hidden bg-red-600 hover:bg-red-500 active:scale-95 text-white font-bold py-1 px-3 rounded shadow transition-all flex items-center gap-1 text-[10px] tracking-wider uppercase">STOP</button>
         </div>
     </header>
+
+    <!-- Persistent run pill: progress card pinned under the headers, visible
+         no matter where you scroll (also covers peek/batch runs). -->
+    <div id="run-pill" class="hidden" role="status" aria-live="polite">
+        <span class="run-pill-dot"></span>
+        <span id="run-pill-label">Running</span>
+        <span class="run-pill-track"><span id="run-pill-bar"></span></span>
+        <span id="run-pill-pct">0%</span>
+    </div>
 
     <div id="hidden-container" class="hidden">
         <h3 class="text-xs font-bold text-zinc-500 uppercase mt-4 mb-2">Hidden Items</h3>
@@ -101,6 +165,18 @@
             <svg id="run-edges" aria-hidden="true"></svg>
         </div>
     </main>
+
+    <!-- Batch reel: swipeable strip of results from a batch run -->
+    <div id="batch-reel" class="hidden" role="region" aria-label="Batch results">
+        <div class="batch-reel-head">
+            <span class="batch-reel-title">Batch reel</span>
+            <span class="flex-1"></span>
+            <span id="batch-reel-progress" class="batch-reel-prog">0/0</span>
+            <button id="batch-reel-cancel" type="button" class="batch-reel-btn danger">Cancel</button>
+            <button id="batch-reel-close" type="button" class="batch-reel-btn">Close</button>
+        </div>
+        <div id="batch-reel-strip" class="batch-reel-strip"></div>
+    </div>
 
     <div id="image-modal" class="fixed inset-0 z-[100] bg-black/95 backdrop-blur hidden flex items-center justify-center p-2 opacity-0 transition-opacity duration-300">
         <button id="close-modal" class="absolute top-4 right-4 z-[101] bg-white/10 hover:bg-white/20 text-white rounded-full p-2 transition-colors"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button>

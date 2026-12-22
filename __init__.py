@@ -89,6 +89,43 @@ async def serve_automation(request): return web.FileResponse(os.path.join(WEBROO
 server.PromptServer.instance.routes.static("/mini/js", path=os.path.join(WEBROOT, "js"))
 server.PromptServer.instance.routes.static("/mini/shared", path=os.path.join(WEBROOT, "shared"))
 
+# --- PWA: manifest, service worker, icons ---
+ICONS_DIR = os.path.join(WEBROOT, "icons")
+if not os.path.exists(ICONS_DIR): os.makedirs(ICONS_DIR)
+server.PromptServer.instance.routes.static("/mini/icons", path=ICONS_DIR)
+
+@server.PromptServer.instance.routes.get("/mini/manifest.webmanifest")
+async def serve_manifest(request):
+    return web.FileResponse(os.path.join(WEBROOT, "manifest.webmanifest"), headers={
+        "Content-Type": "application/manifest+json",
+        "Cache-Control": "no-cache",
+    })
+
+@server.PromptServer.instance.routes.get("/mini/sw.js")
+async def serve_sw(request):
+    # Service-Worker-Allowed: / so the SW's scope can cover all of /mini.
+    return web.FileResponse(os.path.join(WEBROOT, "sw.js"), headers={
+        "Content-Type": "application/javascript",
+        "Service-Worker-Allowed": "/",
+        "Cache-Control": "no-cache",
+    })
+
+# Chrome fetches <link rel=manifest> (and the icons it references) WITHOUT
+# cookies, and otp-auth's session cookie is HttpOnly — so an auth-gated
+# manifest is served as the login HTML and fails to parse. otp-auth exempts
+# everything under /custom_auth/*, so the public PWA metadata lives there too.
+# (The /mini/... routes above stay for cookie-carrying fetches like the
+# service worker script.) No secrets here: name, colors, icon URLs, share
+# target — the share_capture action itself remains auth-gated.
+server.PromptServer.instance.routes.static("/custom_auth/mini/icons", path=ICONS_DIR)
+
+@server.PromptServer.instance.routes.get("/custom_auth/mini/manifest.webmanifest")
+async def serve_manifest_public(request):
+    return web.FileResponse(os.path.join(WEBROOT, "manifest.webmanifest"), headers={
+        "Content-Type": "application/manifest+json",
+        "Cache-Control": "no-cache",
+    })
+
 @server.PromptServer.instance.routes.get("/mini/workflow.json")
 async def serve_workflow(request):
     try:
@@ -647,6 +684,74 @@ async def bridge_image(request):
             return web.json_response({"filename": os.path.basename(dest_path)})
             
         return web.json_response({"error": "Source file not found"}, status=404)
+    except Exception as e:
+        return web.json_response({"error": str(e)}, status=500)
+
+
+# --- SHARE CAPTURE (PWA Web Share Target): an image POSTed from the phone's
+# share sheet lands in the Input folder, then we bounce to the run page with
+# it pre-selected on the first LoadImage node (?image=). ---
+@server.PromptServer.instance.routes.post("/mini/share_capture")
+async def share_capture(request):
+    try:
+        data = await request.post()
+        upload = data.get("image")
+        if upload is None or not hasattr(upload, "file"):
+            return web.json_response({"error": "No image file in share"}, status=400)
+        name = os.path.basename(upload.filename or "shared.png") or "shared.png"
+        input_dir = folder_paths.get_input_directory()
+        base, ext = os.path.splitext(name)
+        dest = os.path.join(input_dir, name)
+        if os.path.exists(dest):
+            dest = os.path.join(input_dir, f"{base}_{int(time.time())}{ext}")
+        with open(dest, "wb") as fh:
+            while True:
+                chunk = upload.file.read(1024 * 1024)
+                if not chunk:
+                    break
+                fh.write(chunk)
+        saved = os.path.basename(dest)
+        print(f"[ComfyMini] Share capture saved {saved} to Input folder.")
+        raise web.HTTPFound("/mini/run?image=" + saved.replace(" ", "%20"))
+    except web.HTTPException:
+        raise
+    except Exception as e:
+        return web.json_response({"error": str(e)}, status=500)
+
+
+# --- LOOKS / PARAMETER PRESETS per workflow (sidecar JSON, shared across devices) ---
+PRESETS_DIR = os.path.join(WORKFLOWS_DIR, "presets")
+
+def _presets_path(filename):
+    name = os.path.basename(str(filename or "")).replace(".json", "")
+    if not name:
+        name = "unnamed"
+    os.makedirs(PRESETS_DIR, exist_ok=True)
+    return os.path.join(PRESETS_DIR, name + ".json")
+
+@server.PromptServer.instance.routes.get("/mini/load_presets")
+async def load_presets(request):
+    filename = request.query.get("filename", "")
+    path = _presets_path(filename)
+    if not os.path.exists(path):
+        return web.json_response({})
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return web.json_response(json.load(f))
+    except Exception:
+        return web.json_response({})
+
+@server.PromptServer.instance.routes.post("/mini/save_presets")
+async def save_presets(request):
+    try:
+        data = await request.json()
+        presets = data.get("presets")
+        if not isinstance(presets, dict):
+            return web.json_response({"error": "presets object required"}, status=400)
+        path = _presets_path(data.get("filename", ""))
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(presets, f, indent=2)
+        return web.json_response({"status": "success", "file": os.path.basename(path)})
     except Exception as e:
         return web.json_response({"error": str(e)}, status=500)
 

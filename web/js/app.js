@@ -1,4 +1,4 @@
-import { openImageSheet } from './image-picker.js';
+import { openImageSheet, openBatchPicker } from './image-picker.js';
 
 // --- APP STATE ---
 const els = {
@@ -46,6 +46,19 @@ let fooocusStyles = [];
 let clientId = ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
 let socket = null;
 let currentPromptId = null;
+
+// --- batch / peek / looks-presets / notifications state ---
+// Batch reel: run the loaded workflow once per picked image via plain /prompt
+// (no library mutation, no diff persist), collecting results in a strip.
+let batchState = null;          // {active, cancel, images, idx, results}
+// runOutputs[nodeId] = [{filename, subfolder, type, peek}] — last-run + peek thumbs
+let runOutputs = {};
+let peekPrompts = {};           // nodeId -> prompt_id of a running peek (one at a time)
+let completionWaiters = [];     // [{pid, resolve, timer}] resolved when the queue drains
+let presets = {};               // look name -> {nodeId|class_type: {inputKey: value}}
+let presetsFile = '';           // library filename the looks belong to
+let notifyEnabled = false;      // "ping me when a run finishes"
+const PEEK_ID = '900001';       // throwaway PreviewImage node id for peeks
 let previewCard = null;   // the main preview card at the top of #main-scroll
 let lastResultImage = null; // {filename, subfolder, type} of the most recent generated image
 let referenceNodeId = null; // id of the LoadImage node currently acting as a generated-image reference
@@ -158,7 +171,13 @@ function termTs() { const d = new Date(); return `${String(d.getHours()).padStar
 
 const TERM_COLORS = { info: 'text-blue-400', success: 'text-emerald-400', warn: 'text-yellow-400', error: 'text-red-400', progress: 'text-zinc-500' };
 function logTerminal(msg, level) {
-    if (!els.termLog || !level) return;
+    if (!level) return;
+    if (!els.termLog) {
+        // The terminal console was removed from the run page — keep diagnostics
+        // visible in the browser console instead of dropping them silently.
+        try { console.log(`[mini:${level}] ${msg}`); } catch (e) {}
+        return;
+    }
     const line = document.createElement('div');
     line.className = `term-line ${TERM_COLORS[level] || TERM_COLORS.info}`;
     line.textContent = `[${termTs()}] ${msg}`;
@@ -683,6 +702,19 @@ async function init() {
                 loadedWorkflow[setImageNode].inputs.image = setImageFile;
                 console.log(`[Init] set_image: node ${setImageNode} -> ${setImageFile}`);
             }
+        } else if (setImageFile) {
+            // PWA share-target landing (?image=NAME with no node id): the phone's
+            // share sheet POSTed an image to /mini/share_capture, which dropped
+            // it in the input folder and bounced here. Feed the first LoadImage.
+            for (const [sid, snode] of Object.entries(loadedWorkflow)) {
+                if (snode && snode.class_type === 'LoadImage' && snode.inputs) {
+                    snode.inputs.image = setImageFile;
+                    console.log(`[Init] share capture: first LoadImage -> ${setImageFile}`);
+                    break;
+                }
+            }
+            logTerminal(`Shared image loaded: ${setImageFile}`, 'success');
+            history.replaceState({}, '', window.location.pathname);
         }
 
         // Debug Log
@@ -716,6 +748,10 @@ async function init() {
             }
         }
         
+        // --- LOOKS: this workflow's parameter presets (server-side sidecar) ---
+        presetsFile = (loadedWorkflow && loadedWorkflow._mini_origin) || specificFile || '';
+        await loadPresets();
+
         await renderControls();
         
         // IMPORTANT: If we loaded a specific file, we should update the "Active Session" 
@@ -746,6 +782,26 @@ async function init() {
     setupCompareOverlay();
     setupPreviewMinimap();
     window.addEventListener('resize', scheduleRunEdges);
+
+    // --- BATCH REEL controls ---
+    const batchBtnEl = document.getElementById('batch-btn');
+    if (batchBtnEl) batchBtnEl.onclick = startBatch;
+    const reelCancel = document.getElementById('batch-reel-cancel');
+    if (reelCancel) reelCancel.onclick = () => {
+        if (!batchState || !batchState.active) return;
+        batchState.cancel = true;
+        fetch('/interrupt').catch(() => {});
+        logTerminal('Batch cancel requested — stopping after the current pass', 'warn');
+    };
+    const reelClose = document.getElementById('batch-reel-close');
+    if (reelClose) reelClose.onclick = () => {
+        const reel = document.getElementById('batch-reel');
+        if (reel) reel.classList.add('hidden');
+    };
+
+    // --- DONE PING + PWA ---
+    setupNotifyButton();
+    registerServiceWorker();
 
     // --- Terminal Toggle & Clear ---
     if (els.termToggle) {
@@ -1326,6 +1382,13 @@ async function handleMsg(msg) {
         if(els.stopBtn) els.stopBtn.classList.add('hidden');
         clearPreview();
         refreshCompareButton();
+        hideRunPill();
+        // Batch/peek loops sleep on the queue draining — wake them.
+        const waiters = completionWaiters;
+        completionWaiters = [];
+        for (const w of waiters) { clearTimeout(w.timer); w.resolve(); }
+        await resolvePeeksFromHistory();
+        notifyDone(`${workflowLabel()} finished`);
         
         // --- TRIGGER HISTORY FETCH ---
         if (currentPromptId) {
@@ -1336,6 +1399,7 @@ async function handleMsg(msg) {
     } else if (msg.type === 'progress') {
         const pct = Math.round((msg.data.value/msg.data.max)*100);
         if(els.progress) els.progress.innerText = `${pct}%`;
+        updateRunPill(pct);
         logTerminal(`Progress: ${pct}%`, "progress");
 
     } else if (msg.type === 'executed') {
@@ -1354,10 +1418,32 @@ async function handleMsg(msg) {
             refreshCompareButton();
         }
 
+        // 3. Remember every image-producing node's output so cards can show a
+        //    "last run" thumb. Peek nodes deliver straight onto their target.
+        if (msg.data.output.images && msg.data.node !== undefined) {
+            const nodeId = String(msg.data.node);
+            if (nodeId === PEEK_ID) {
+                // peekPrompts is keyed by the TARGET node (one peek at a time)
+                const target = Object.keys(peekPrompts)[0];
+                if (target) { delete peekPrompts[target]; recordRunOutput(target, msg.data.output.images, true); }
+            } else {
+                recordRunOutput(nodeId, msg.data.output.images, false);
+            }
+        }
+
         // 2. Handle Real-time Text Updates (Show Text, etc.)
         const updates = msg.data.ui || msg.data.output;
         if (updates) {
             updateNodeDisplay(msg.data.node, updates);
+        }
+    } else if (msg.type === 'execution_error') {
+        const em = msg.data && (msg.data.exception_message || msg.data.error);
+        logTerminal(`Execution error: ${em || 'unknown'}`, "error");
+        hideRunPill();
+        if (batchState && batchState.active) {
+            const cur = batchState.results[batchState.results.length - 1];
+            if (cur && !cur.error) cur.error = em || 'execution error';
+            renderBatchReel();
         }
     }
 }
@@ -1574,6 +1660,33 @@ async function renderControls() {
     filterContainer.innerHTML = `<input type="checkbox" class="accent-blue-500" ${showGroupsOnly ? 'checked' : ''}> Groups Only`;
     filterContainer.querySelector('input').onchange = (e) => { showGroupsOnly = e.target.checked; renderControls(); };
     controlsHeader.appendChild(filterContainer);
+
+    // --- LOOKS (parameter presets) chips: server-side per workflow ---
+    const presetWrap = document.createElement('div');
+    presetWrap.className = "flex items-center gap-1 flex-wrap justify-end";
+    for (const name of Object.keys(presets)) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'preset-chip';
+        chip.textContent = name;
+        chip.title = 'Apply look "' + name + '"';
+        chip.onclick = () => applyPreset(name);
+        const x = document.createElement('span');
+        x.className = 'preset-x';
+        x.textContent = '×';
+        x.title = 'Delete look "' + name + '"';
+        x.onclick = (e) => { e.stopPropagation(); deletePreset(name); };
+        chip.appendChild(x);
+        presetWrap.appendChild(chip);
+    }
+    const saveLookBtn = document.createElement('button');
+    saveLookBtn.type = 'button';
+    saveLookBtn.className = 'preset-chip preset-add';
+    saveLookBtn.textContent = '+ Look';
+    saveLookBtn.title = 'Save the current values as a look';
+    saveLookBtn.onclick = () => savePreset();
+    presetWrap.appendChild(saveLookBtn);
+    controlsHeader.appendChild(presetWrap);
 
     if (isEditMode) {
         const createBtn = document.createElement('button');
@@ -1950,6 +2063,23 @@ async function renderControls() {
                     titleDiv.appendChild(progressSpan);
                 }
             }
+            // Peek: throwaway run with a temp PreviewImage on this node's
+            // first IMAGE output, so you can see what a step produced.
+            // Available on every node whose schema says it outputs an IMAGE.
+            if (!isEditMode) {
+                const infoOut = def && Array.isArray(def.output) ? def.output : [];
+                const hasImgOut = infoOut.some((t) => String(t) === 'IMAGE')
+                    || (Array.isArray(def.output_name) && def.output_name.some((nm) => /image/i.test(String(nm))));
+                if (hasImgOut) {
+                    const peekBtn = document.createElement('button');
+                    peekBtn.type = 'button';
+                    peekBtn.className = 'text-zinc-500 hover:text-blue-400 transition-colors ml-1';
+                    peekBtn.title = 'Peek: run this node alone and preview its image output';
+                    peekBtn.innerHTML = `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>`;
+                    peekBtn.onclick = (e) => { e.stopPropagation(); peekNode(item.id, peekOutIdx(def)); };
+                    titleDiv.appendChild(peekBtn);
+                }
+            }
             header.appendChild(titleDiv);
 
             if (isEditMode) {
@@ -2105,6 +2235,8 @@ async function renderControls() {
             }
             // Blue "reference in use" highlight (no-op unless this node is the reference).
             applyReferenceStyle(card, item.id);
+            // Last-run / peek output thumbs survive re-renders via runOutputs.
+            attachRunThumbs(card, item.id);
             els.controls.appendChild(card);
         }
     }
@@ -2393,6 +2525,7 @@ function makeCardResizable(card, handle) {
 // Replace your existing run() function
 async function run() {
     logTerminal("Rolling...");
+    showRunPill('Rolling');
     if(els.genBtn) els.genBtn.classList.add('hidden');
     if(els.stopBtn) els.stopBtn.classList.remove('hidden');
     if(els.loading) els.loading.classList.remove('hidden');
@@ -2627,10 +2760,469 @@ function setVisibility(id, visible) {
 
 async function interrupt() {
     logTerminal("Interrupting...", "warn");
+    hideRunPill();
     if(els.loading) els.loading.classList.add('hidden');
     if(els.genBtn) els.genBtn.classList.remove('hidden');
     if(els.stopBtn) els.stopBtn.classList.add('hidden');
     await fetch('/interrupt', { method: 'POST' });
+}
+
+// ============================================================================
+// BATCH REEL / NODE PEEK / LOOKS PRESETS / DONE PING — shared feature block
+// ============================================================================
+
+function esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function workflowLabel() {
+    const f = (loadedWorkflow && loadedWorkflow._mini_origin) || '';
+    if (f) return String(f).replace(/\.json$/i, '');
+    const t = els.header && els.header.innerText ? els.header.innerText.trim() : '';
+    return t ? t.charAt(0).toLowerCase() + t.slice(1) : 'workflow';
+}
+
+// --- Persistent run pill: a small progress card pinned under the headers.
+//     Unlike the live-preview minimap it stays visible no matter where you
+//     scroll, and it also covers peek/batch runs (which never touch the
+//     loading overlay). ---
+function showRunPill(label) {
+    const p = document.getElementById('run-pill');
+    if (!p) return;
+    const l = document.getElementById('run-pill-label');
+    const bar = document.getElementById('run-pill-bar');
+    const pct = document.getElementById('run-pill-pct');
+    if (l) l.textContent = label || 'Running';
+    if (bar) bar.style.width = '0%';
+    if (pct) pct.textContent = '0%';
+    p.classList.remove('hidden');
+}
+function updateRunPill(pctNum) {
+    const p = document.getElementById('run-pill');
+    if (!p || p.classList.contains('hidden')) return;
+    const bar = document.getElementById('run-pill-bar');
+    const pct = document.getElementById('run-pill-pct');
+    const v = Math.max(0, Math.min(100, Math.round(pctNum)));
+    if (bar) bar.style.width = v + '%';
+    if (pct) pct.textContent = v + '%';
+}
+function hideRunPill() {
+    const p = document.getElementById('run-pill');
+    if (p) p.classList.add('hidden');
+}
+
+// --- Done ping (Notification API; permission asked once, toggle in header) ---
+function notifyDone(body) {
+    if (batchState && batchState.active) return;   // a running batch pings once, at the end
+    if (!notifyEnabled) return;
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    try {
+        new Notification('ComfyUI Mini', { body: String(body || 'Run finished'), icon: '/custom_auth/mini/icons/icon-192.png', tag: 'mini-run' });
+    } catch (e) { /* some browsers refuse outside a user gesture — ignore */ }
+}
+
+function setupNotifyButton() {
+    const btn = document.getElementById('notify-btn');
+    if (!btn) return;
+    notifyEnabled = localStorage.getItem('mini_notify') === '1'
+        && ('Notification' in window) && Notification.permission === 'granted';
+    const sync = () => {
+        btn.classList.toggle('notify-on', notifyEnabled);
+        btn.title = notifyEnabled
+            ? 'Done-ping is ON — you\'ll be notified when runs finish (tap to turn off)'
+            : 'Notify me when a run finishes';
+    };
+    sync();
+    btn.onclick = async () => {
+        if (notifyEnabled) {
+            notifyEnabled = false;
+        } else {
+            if (!('Notification' in window)) { logTerminal('This browser does not support notifications', 'warn'); return; }
+            let perm = Notification.permission;
+            if (perm !== 'granted') {
+                try { perm = await Notification.requestPermission(); } catch (e) { perm = 'denied'; }
+            }
+            if (perm !== 'granted') { logTerminal('Notification permission was not granted', 'warn'); return; }
+            notifyEnabled = true;
+            try { new Notification('ComfyUI Mini', { body: 'Done-ping is on — you\'ll hear from me when runs finish.', icon: '/custom_auth/mini/icons/icon-192.png' }); } catch (e) {}
+        }
+        localStorage.setItem('mini_notify', notifyEnabled ? '1' : '0');
+        sync();
+    };
+}
+
+function registerServiceWorker() {
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/mini/sw.js')
+            .catch((e) => console.warn('[app] Service worker registration failed:', e));
+    }
+}
+
+// --- LOOKS: one-tap parameter presets, stored server-side per workflow so
+//     phone and PC share them (web/workflows/presets/<name>.json). ---
+async function loadPresets() {
+    if (!presetsFile) { presets = {}; return; }
+    try {
+        const res = await fetch('/mini/load_presets?filename=' + encodeURIComponent(presetsFile));
+        const data = res.ok ? await res.json() : {};
+        presets = (data && typeof data === 'object' && !Array.isArray(data)) ? data : {};
+    } catch (e) { presets = {}; }
+}
+async function persistPresets() {
+    if (!presetsFile) return;
+    try {
+        await fetch('/mini/save_presets', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ filename: presetsFile, presets })
+        });
+    } catch (e) { console.error('[app] Preset save failed:', e); }
+}
+function savePreset() {
+    if (!presetsFile) { logTerminal('Looks need a library workflow — save this workflow first', 'warn'); return; }
+    const name = (prompt('Name this look (e.g. Fast, Final, Grainy):', '') || '').trim();
+    if (!name) return;
+    // Snapshot every scalar widget value of every real node (links and _meta
+    // keys skipped — they're structural, not parameter choices).
+    const snap = {};
+    for (const [id, node] of Object.entries(loadedWorkflow)) {
+        if (!node || typeof node !== 'object' || !node.class_type || !node.inputs) continue;
+        const values = {};
+        for (const [k, v] of Object.entries(node.inputs)) {
+            if (k.startsWith('_')) continue;
+            if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') values[k] = v;
+        }
+        if (Object.keys(values).length) snap[id] = { class_type: node.class_type, values };
+    }
+    presets[name] = snap;
+    persistPresets();
+    renderControls();
+    logTerminal(`Look "${name}" saved (${Object.keys(snap).length} nodes)`, 'success');
+}
+function applyPreset(name) {
+    const snap = presets[name];
+    if (!snap) return;
+    let applied = 0;
+    for (const [id, entry] of Object.entries(snap)) {
+        let node = loadedWorkflow[id];
+        // Node ids drift when the graph is edited — fall back to the first
+        // node of the same class_type that still has the key.
+        if (!node || node.class_type !== entry.class_type) {
+            node = Object.values(loadedWorkflow).find((n) => n && n.class_type === entry.class_type && n.inputs);
+        }
+        if (!node || !node.inputs) continue;
+        for (const [k, v] of Object.entries(entry.values || {})) {
+            if (node.inputs[k] !== undefined) { node.inputs[k] = v; applied++; }
+        }
+    }
+    renderControls();
+    logTerminal(`Look "${name}" applied (${applied} values)`, 'success');
+}
+async function deletePreset(name) {
+    if (!confirm(`Delete look "${name}"?`)) return;
+    delete presets[name];
+    await persistPresets();
+    renderControls();
+    logTerminal(`Look "${name}" deleted`, 'info');
+}
+
+// --- NODE PEEK: queue a throwaway run of just this node's subtree plus a
+//     temp PreviewImage, so you can see what one step produced without
+//     rewiring anything. PreviewImage writes to the temp folder (type=temp). ---
+function peekOutIdx(def) {
+    const outs = def && Array.isArray(def.output) ? def.output : [];
+    const i = outs.findIndex((t) => String(t) === 'IMAGE');
+    return i >= 0 ? i : 0;
+}
+function stripInputs(node) {
+    const inputs = {};
+    for (const [k, v] of Object.entries(node.inputs || {})) {
+        if (!k.startsWith('_')) inputs[k] = v;
+    }
+    return inputs;
+}
+function collectSubtree(nodeId) {
+    const out = {};
+    const visit = (id) => {
+        if (out[id]) return;
+        const node = loadedWorkflow[id];
+        if (!node || !node.class_type || !node.inputs) return;
+        out[id] = node;
+        for (const v of Object.values(node.inputs)) {
+            // links look like [sourceNodeId, slotIndex]
+            if (Array.isArray(v) && v.length === 2 && typeof v[0] === 'string' && typeof v[1] === 'number') visit(v[0]);
+        }
+    };
+    visit(nodeId);
+    return out;
+}
+async function peekNode(nodeId, outIdx) {
+    if (Object.keys(peekPrompts).length) { logTerminal('A peek is already running — give it a moment', 'warn'); return; }
+    const subtree = collectSubtree(nodeId);
+    if (!subtree[nodeId]) { logTerminal('Peek failed: node not found', 'error'); return; }
+    const prompt = {};
+    for (const [id, node] of Object.entries(subtree)) {
+        prompt[id] = { class_type: node.class_type, inputs: stripInputs(node) };
+    }
+    prompt[PEEK_ID] = { class_type: 'PreviewImage', inputs: { images: [nodeId, outIdx] } };
+    try {
+        const res = await fetch('/prompt', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt, client_id: clientId, extra_data: { preview_method: 'auto' } })
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error((err.error && (err.error.message || err.error.node_id)) || ('HTTP ' + res.status));
+        }
+        const data = await res.json();
+        peekPrompts[nodeId] = data.prompt_id;
+        showRunPill('Peeking');
+        logTerminal(`Peek queued on node ${nodeId}`, 'info');
+    } catch (e) {
+        logTerminal('Peek failed: ' + e.message, 'error');
+    }
+}
+// Fallback for peeks whose WS "executed" frame never arrived: pull the
+// PreviewImage node's output straight out of /history.
+async function resolvePeeksFromHistory() {
+    for (const target of Object.keys(peekPrompts)) {
+        const pid = peekPrompts[target];
+        try {
+            const res = await fetch('/history/' + encodeURIComponent(pid));
+            if (res.ok) {
+                const data = await res.json();
+                const entry = data[pid];
+                if (entry && entry.outputs) {
+                    for (const o of Object.values(entry.outputs)) {
+                        if (o && Array.isArray(o.images) && o.images.length) { recordRunOutput(target, o.images, true); break; }
+                    }
+                }
+            }
+        } catch (e) { /* history miss — nothing to show */ }
+        delete peekPrompts[target];
+    }
+}
+
+// --- Run/peek output thumbnails on node cards ---
+function viewUrl(im) {
+    return '/view?filename=' + encodeURIComponent(im.filename)
+        + '&subfolder=' + encodeURIComponent(im.subfolder || '')
+        + '&type=' + encodeURIComponent(im.type || 'output')
+        + '&t=' + Date.now();
+}
+function recordRunOutput(nodeId, images, isPeek) {
+    if (!Array.isArray(images) || !images.length) return;
+    runOutputs[nodeId] = images.map((im) => Object.assign({ peek: !!isPeek }, im));
+    const sel = '#controls-container .compact-card[data-id="'
+        + (window.CSS && CSS.escape ? CSS.escape(nodeId) : String(nodeId).replace(/"/g, '')) + '"]';
+    const card = document.querySelector(sel);
+    if (card) attachRunThumbs(card, nodeId);
+}
+function attachRunThumbs(card, nodeId) {
+    let strip = card.querySelector('.node-run-thumbs');
+    const imgs = runOutputs[nodeId];
+    if (!imgs || !imgs.length) { if (strip) strip.remove(); return; }
+    if (!strip) {
+        strip = document.createElement('div');
+        strip.className = 'node-run-thumbs';
+        const headerEl = card.firstElementChild;   // the card's header bar
+        if (headerEl && headerEl.after) headerEl.after(strip); else card.prepend(strip);
+    }
+    strip.innerHTML = '';
+    for (const im of imgs) {
+        const a = document.createElement('img');
+        a.loading = 'lazy';
+        a.decoding = 'async';
+        a.src = viewUrl(im);
+        a.alt = im.filename;
+        a.title = (im.peek ? 'Peek · ' : 'Last run · ') + im.filename;
+        a.onclick = () => { openModal(viewUrl(im)); };
+        strip.appendChild(a);
+    }
+}
+
+// --- BATCH REEL: run the loaded workflow once per picked image. Each pass is
+//     a plain /prompt (no library mutation, no diff persist); results collect
+//     in a swipeable strip with keep (→ favorites) / discard. ---
+function startBatch() {
+    if (batchState && batchState.active) { logTerminal('A batch is already running', 'warn'); return; }
+    openBatchPicker((list) => { runBatch(list); });
+}
+async function bridgePick(it) {
+    // Output/temp picks must live in the input folder for LoadImage to resolve.
+    if (!it.type || it.type === 'input') return it.filename;
+    const res = await fetch('/mini/bridge_image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: it.filename, subfolder: it.subfolder || '', type: it.type })
+    });
+    if (!res.ok) throw new Error('bridge HTTP ' + res.status);
+    const data = await res.json();
+    return data.filename;
+}
+async function runBatch(list) {
+    const images = [];
+    for (const it of list) {
+        try { images.push(await bridgePick(it)); }
+        catch (e) { logTerminal(`Could not stage ${it.filename}: ${e.message}`, 'error'); }
+    }
+    if (!images.length) { logTerminal('Batch: no images selected', 'warn'); return; }
+    batchState = { active: true, cancel: false, images, idx: 0, results: [] };
+    const reel = document.getElementById('batch-reel');
+    if (reel) reel.classList.remove('hidden');
+    renderBatchReel();
+    logTerminal(`Batch started: ${images.length} image(s)`, 'info');
+
+    for (let i = 0; i < images.length; i++) {
+        if (batchState.cancel) break;
+        batchState.idx = i;
+        showRunPill(`Batch ${i + 1}/${images.length}`);
+        renderBatchReel();
+        const pid = await queueBatchPass(images[i]);
+        if (!pid) {
+            batchState.results.push({ image: images[i], error: 'could not queue' });
+            renderBatchReel();
+            continue;
+        }
+        const entry = await waitHistory(pid, 15 * 60 * 1000);
+        const rec = { image: images[i], error: null, filename: null, headline: null, images: [] };
+        if (!entry) {
+            rec.error = 'timed out';
+        } else {
+            const st = entry.status || {};
+            if (st.status_str === 'error') {
+                const em = (Array.isArray(st.messages) ? st.messages : [])
+                    .map((m) => (Array.isArray(m) && m[2] && m[2].details) ? m[2].details : (Array.isArray(m) ? String(m[1] || '') : ''))
+                    .join(' ').trim();
+                rec.error = em || 'execution error';
+            } else if (st.status_str === 'cancelled') {
+                rec.error = 'cancelled';
+            } else {
+                const imgs = collectHistoryImages(entry);
+                rec.images = imgs;
+                // Headline image: prefer a SaveImage node's output, else the last.
+                if (entry.outputs) {
+                    for (const [nid, o] of Object.entries(entry.outputs)) {
+                        const n = loadedWorkflow[nid];
+                        if (o && Array.isArray(o.images) && o.images.length && n && n.class_type === 'SaveImage') {
+                            rec.headline = o.images[o.images.length - 1];
+                        }
+                    }
+                }
+                if (!rec.headline && imgs.length) rec.headline = imgs[imgs.length - 1];
+                rec.filename = rec.headline ? rec.headline.filename : null;
+            }
+        }
+        batchState.results.push(rec);
+        renderBatchReel();
+    }
+
+    const wasCancelled = batchState.cancel;
+    batchState.active = false;
+    hideRunPill();
+    logTerminal(wasCancelled ? 'Batch cancelled' : `Batch finished: ${batchState.results.length} result(s)`, wasCancelled ? 'warn' : 'success');
+    notifyDone(`Batch of ${images.length} image(s) finished`);
+}
+function queueBatchPass(filename) {
+    const prompt = {};
+    for (const [id, node] of Object.entries(loadedWorkflow)) {
+        if (!node || !node.class_type) continue;
+        const inputs = stripInputs(node);
+        if ((node.class_type === 'LoadImage' || node.class_type === 'LoadImageMask') && inputs.image !== undefined) {
+            inputs.image = filename;
+        }
+        // Fresh seed per pass so repeated images don't produce identical noise.
+        if ((node.class_type === 'KSampler' || node.class_type === 'KSamplerAdvanced') && typeof inputs.seed === 'number') {
+            inputs.seed = Math.floor(Math.random() * 2147483647);
+        }
+        prompt[id] = { class_type: node.class_type, inputs };
+    }
+    return fetch('/prompt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt, client_id: clientId, extra_data: { preview_method: 'auto' } })
+    }).then(async (res) => {
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error((err.error && (err.error.message || err.error.node_id)) || ('HTTP ' + res.status));
+        }
+        return res.json();
+    }).then((data) => data.prompt_id).catch((e) => {
+        logTerminal('Batch pass failed to queue: ' + e.message, 'error');
+        return null;
+    });
+}
+// Poll /history/{pid} until the entry shows up (works even if the WS dropped).
+function waitHistory(pid, timeoutMs) {
+    return new Promise((resolve) => {
+        const started = Date.now();
+        const tick = async () => {
+            try {
+                const res = await fetch('/history/' + encodeURIComponent(pid));
+                if (res.ok) {
+                    const data = await res.json();
+                    if (data[pid]) { resolve(data[pid]); return; }
+                }
+            } catch (e) { /* keep polling */ }
+            if (Date.now() - started > timeoutMs) { resolve(null); return; }
+            setTimeout(tick, 700);
+        };
+        tick();
+    });
+}
+function collectHistoryImages(entry) {
+    const out = [];
+    if (!entry || !entry.outputs) return out;
+    for (const o of Object.values(entry.outputs)) {
+        if (o && Array.isArray(o.images)) out.push(...o.images);
+    }
+    return out;
+}
+function renderBatchReel() {
+    const strip = document.getElementById('batch-reel-strip');
+    const prog = document.getElementById('batch-reel-progress');
+    if (!strip || !batchState) return;
+    const total = batchState.images.length;
+    if (prog) prog.textContent = `${Math.min(batchState.idx + (batchState.active ? 1 : 0), total)}/${total}`;
+    strip.innerHTML = '';
+    batchState.results.forEach((rec, i) => {
+        const card = document.createElement('div');
+        card.className = 'batch-card' + (rec.error ? ' batch-err' : '') + (rec.kept ? ' batch-kept' : '');
+        if (rec.error) {
+            card.innerHTML = `<div class="batch-card-img batch-card-none">✕</div>`
+                + `<div class="batch-card-name" title="${esc(rec.image)}">${esc(rec.image)}</div>`
+                + `<div class="batch-card-err-msg">${esc(String(rec.error).slice(0, 80))}</div>`;
+        } else {
+            const src = rec.headline ? viewUrl(rec.headline) : '';
+            card.innerHTML = `<img class="batch-card-img" loading="lazy" src="${src}" alt="">`
+                + `<div class="batch-card-name" title="${esc(rec.image)}">${esc(rec.image)}</div>`;
+            const btns = document.createElement('div');
+            btns.className = 'batch-card-btns';
+            const keep = document.createElement('button');
+            keep.type = 'button';
+            keep.className = 'batch-keep' + (rec.kept ? ' on' : '');
+            keep.textContent = rec.kept ? '★ Kept' : '★ Keep';
+            keep.title = 'Keep = add the result to favorites';
+            keep.onclick = async () => {
+                rec.kept = !rec.kept;
+                if (rec.kept && rec.filename) {
+                    const favs = await getFavorites();
+                    if (!favs.includes(rec.filename)) await setFavorites(favs.concat([rec.filename]));
+                }
+                renderBatchReel();
+            };
+            const drop = document.createElement('button');
+            drop.type = 'button';
+            drop.className = 'batch-drop';
+            drop.textContent = '✕';
+            drop.title = 'Discard this result';
+            drop.onclick = () => { batchState.results.splice(i, 1); renderBatchReel(); };
+            btns.append(keep, drop);
+            card.appendChild(btns);
+        }
+        strip.appendChild(card);
+    });
 }
 
 // --- SAFETY CHECK: ONLY RUN INIT ON MAIN PAGE ---
