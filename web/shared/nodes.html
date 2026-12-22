@@ -7,8 +7,8 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
         :root {
-            --bg: #030712; --panel: #0a0a0a; --card: #0a0a0a; --card2: #121212;
-            --border: #1f2937; --border2: #27272a; --text: #d4d4d8; --muted: #71717a;
+            --bg: #000000; --panel: #09090b; --card: #121212; --card2: #121212;
+            --border: #27272a; --border2: #27272a; --text: #d4d4d8; --muted: #71717a;
             --faint: #52525b; --accent: #3b82f6; --accent2: #2563eb; --ok: #22c55e;
         }
         * { box-sizing: border-box; }
@@ -26,7 +26,7 @@
             display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
             padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--border);
         }
-        #page-bar h1 { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: #e4e4e7; margin: 0; }
+        #page-bar h1 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: -.025em; color: #d4d4d8; margin: 0; } /* run-page header title: text-xs font-semibold zinc-300 tracking-tight uppercase */
         #stats { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; width: 100%; order: 3; }
         .bar-btns { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
         .bar-btn {
@@ -35,13 +35,13 @@
             color: var(--text); font-size: 10px; font-weight: 700; text-transform: uppercase;
             letter-spacing: .05em; cursor: pointer; touch-action: manipulation;
         }
-        .bar-btn:hover { background: #1f2937; }
+        .bar-btn:hover { background: #3f3f46; }
         .bar-btn:active { transform: scale(.97); }
         .bar-btn.primary { background: var(--accent2); border-color: var(--accent2); color: #fff; }
         .bar-btn.primary:hover { background: var(--accent); }
         .bar-btn[aria-pressed="true"] { background: var(--accent2); border-color: var(--accent2); color: #fff; }
-        .bar-btn.danger { color: #f87171; }
-        .bar-btn.danger:hover { background: #450a0a; }
+        .bar-btn.danger { color: #f87171; border-color: rgba(220,38,38,.35); }
+        .bar-btn.danger:hover { background: rgba(220,38,38,.15); }
 
         /* ---------- graph ---------- */
         #graph-wrap { position: relative; flex: 1; padding: 18px 10px 90px 44px; }
@@ -69,11 +69,12 @@
             justify-content: space-between; align-items: flex-end; gap: 6px; padding: 4px 6px 4px 0;
         }
         .sock-col { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-        .node-body { flex: 1; min-width: 0; background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
+        .node-body { flex: 1; min-width: 0; background: var(--card); border: 1px solid var(--border); border-radius: 8px; } /* compact-card: #121212 / #27272a / 8px */
+        .node-body:hover { border-color: #3f3f46; }
         @keyframes cardIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
         .card-head { display: flex; align-items: center; gap: 4px; row-gap: 4px; flex-wrap: wrap; padding: 7px 8px; border-bottom: 1px solid var(--border); }
         .card-title { font-weight: 700; font-size: 12px; color: #e4e4e7; flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-        .card-class { font-size: 8px; color: var(--muted); background: #18181b; border: 1px solid var(--border2); padding: 2px 5px; border-radius: 4px; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 1; }
+        .card-class { font-size: 8px; color: #a1a1aa; background: rgba(39,39,42,.6); border: none; padding: 2px 6px; border-radius: 4px; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 1; } /* bg-zinc-800/60 text-zinc-400 chip, run-page style */
         .icon-btn {
             width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center;
             border-radius: 6px; color: var(--muted); background: transparent; border: none;
@@ -109,7 +110,7 @@
             border-radius: 6px; padding: 7px 8px; font-size: 11px; min-height: 34px;
         }
         .widget-ctrl textarea { min-height: 56px; resize: vertical; }
-        .widget-ctrl input:focus, .widget-ctrl select:focus, .widget-ctrl textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+        .widget-ctrl input:focus, .widget-ctrl select:focus, .widget-ctrl textarea:focus { border-color: var(--accent); outline: none; } /* input-dark:focus */
         .toggle { display: inline-block; position: relative; width: 40px; height: 22px; flex-shrink: 0; cursor: pointer; vertical-align: middle; }
         /* invisible checkbox stretched past the pill so the tap target is ~44px tall */
         .toggle input { position: absolute; top: -11px; left: -8px; right: -8px; bottom: -11px; opacity: 0; margin: 0; cursor: pointer; }
@@ -131,7 +132,7 @@
         #wire-banner.hidden { display: none; }
 
         /* ---------- sheets ---------- */
-        #sheet-scrim { position: fixed; inset: 0; z-index: 70; background: rgba(3,7,18,.7); backdrop-filter: blur(2px); }
+        #sheet-scrim { position: fixed; inset: 0; z-index: 70; background: rgba(0,0,0,.75); backdrop-filter: blur(2px); }
         #sheet-scrim.hidden { display: none; }
         .sheet {
             position: fixed; left: 0; right: 0; bottom: 0; z-index: 80; max-height: 76vh;
@@ -141,9 +142,9 @@
         }
         .sheet.hidden { display: none; }
         .sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px 6px; }
-        .sheet-head h2 { margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: #e4e4e7; }
+        .sheet-head h2 { margin: 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: -.025em; color: #d4d4d8; }
         .sheet-input { margin: 4px 14px 8px; background: #09090b; border: 1px solid var(--border2); color: #e4e4e7; border-radius: 8px; padding: 10px 12px; font-size: 13px; min-height: 42px; }
-        .sheet-input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+        .sheet-input:focus { border-color: var(--accent); outline: none; }
         .sheet-status { font-size: 10px; color: var(--muted); padding: 2px 16px 8px; }
         .sheet-list { list-style: none; margin: 0; padding: 0 8px 14px; overflow-y: auto; flex: 1; }
         .sheet-item {
@@ -152,10 +153,10 @@
             border-radius: 8px; color: var(--text); font-size: 11px; cursor: pointer; margin-bottom: 6px;
             min-height: 44px; touch-action: manipulation;
         }
-        .sheet-item:hover { background: #1f2937; border-color: var(--accent); }
+        .sheet-item:hover { background: #3f3f46; border-color: #3f3f46; }
         .sheet-item .si-name { font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .sheet-item .si-sub { font-size: 8px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
-        .sheet-item .si-cat { font-size: 8px; color: var(--muted); background: #18181b; border: 1px solid var(--border2); border-radius: 4px; padding: 2px 5px; flex-shrink: 0; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .sheet-item .si-cat { font-size: 8px; color: #a1a1aa; background: rgba(39,39,42,.6); border: none; border-radius: 4px; padding: 2px 6px; flex-shrink: 0; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
         /* ---------- toast ---------- */
         #toast {
@@ -172,7 +173,7 @@
             width: 100%; background: #09090b; border: 1px solid var(--border2); color: #e4e4e7;
             border-radius: 8px; padding: 8px 12px; font-size: 12px; min-height: 38px;
         }
-        .bar-search input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+        .bar-search input:focus { border-color: var(--accent); outline: none; }
         #top-search-panel {
             position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 55;
             max-height: 46vh; overflow-y: auto; background: var(--panel);
@@ -192,8 +193,8 @@
         }
 
         :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-        ::-webkit-scrollbar { width: 6px; height: 6px; }
-        ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 3px; }
+        ::-webkit-scrollbar { width: 4px; height: 4px; }
+        ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 2px; }
     </style>
 </head>
 <body>
@@ -267,8 +268,8 @@
 
     <script type="module">
     /* =====================================================================
-       NODE BUILDER — mobile vertical workflow editor (top-to-bottom cards,
-       inputs on top / outputs on bottom, bezier links between sockets).
+       NODE BUILDER — mobile vertical workflow editor (top-to-bottom cards
+       with a left socket rail; wires are right-angle elbows down lanes).
        Pure frontend: rides existing routes only (/object_info,
        /mini/list_workflows, /mini/get_workflow, /mini/save_library).
        No __init__.py changes. Served at /mini/shared/nodes.html.
