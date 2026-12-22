@@ -45,6 +45,12 @@
         /* ---------- graph ---------- */
         #graph-wrap { position: relative; flex: 1; padding: 18px 10px 90px 44px; }
         #edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+        #edges .edge-hit { pointer-events: stroke; cursor: pointer; }
+        /* selected wire: flowing dashes + pulsing haze so it can be followed end-to-end */
+        .edge-flow { stroke-dasharray: 6 12; animation: flowDash .7s linear infinite; }
+        @keyframes flowDash { to { stroke-dashoffset: -18; } }
+        .edge-haze { animation: hazePulse 1.4s ease-in-out infinite; }
+        @keyframes hazePulse { 0%, 100% { opacity: .10; } 50% { opacity: .28; } }
         #cards { position: relative; display: flex; flex-direction: column; gap: 38px; max-width: 560px; margin: 0 auto; }
         #graph-empty { text-align: center; color: var(--muted); font-size: 11px; padding: 40px 16px; }
         #graph-empty.hidden { display: none; }
@@ -87,7 +93,7 @@
         .socket.dimmed { opacity: .3; }
         .socket.wiring { border-color: var(--accent); animation: pulse 1.1s ease-in-out infinite; }
         @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(59,130,246,.5); } 50% { box-shadow: 0 0 0 5px rgba(59,130,246,0); } }
-        @media (prefers-reduced-motion: reduce) { .socket.wiring { animation: none; } .node-card.fresh { animation: none; } .node-card.flash .node-body { animation: none; } }
+        @media (prefers-reduced-motion: reduce) { .socket.wiring { animation: none; } .node-card.fresh { animation: none; } .node-card.flash .node-body { animation: none; } .edge-flow { animation: none; } .edge-haze { animation: none; opacity: .2; } }
 
         .widget-row { display: flex; align-items: center; gap: 8px; padding: 4px 10px; }
         .widget-label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; width: 104px; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -273,8 +279,29 @@
 
     const WIDGET_TYPES = new Set(["INT", "FLOAT", "BOOLEAN", "STRING"]);
     const COMMON_TYPES = new Set(["IMAGE","MASK","LATENT","MODEL","DIFFUSION_MODEL","CLIP","VAE","CONDITIONING","CONTROL_NET","STYLE_MODEL","UPSCALE_MODEL","SIGMAS","SAM_MODEL","GLIGEN","ATTENTION","TRACKER","NOISE","SEED","STYLE","BOXMASK","SEGMENTATION_MASK","TADVANCE","PHOTOMAKER","HAND_REFINER_MODEL","LATENT_NORMALIZE","DEPTH","MOTION_VECTOR","OPTICAL_FLOW","POINTS","KEYPOINT","SAMPLER","GUIDER","TOM","STEP_HOLDER","AUDIO","VIDEO","WEBP","3D","POINT","INT","FLOAT","BOOLEAN","STRING"]);
-    const TYPE_COLORS = { IMAGE:"#22c55e", MASK:"#4ade80", LATENT:"#6366f1", MODEL:"#ec4899", DIFFUSION_MODEL:"#ec4899", CLIP:"#f59e0b", VAE:"#14b8a6", CONDITIONING:"#a855f7", CONTROL_NET:"#f97316", STYLE_MODEL:"#e879f9", UPSCALE_MODEL:"#38bdf8", SIGMAS:"#818cf8", STRING:"#a1a1aa", AUDIO:"#f472b6", "*":"#3b82f6" };
-    const typeColor = (t) => TYPE_COLORS[String(t || "*").toUpperCase()] || TYPE_COLORS["*"];
+    // theme-compatible hue palette: every socket gets its own colour so wires stay traceable
+    const SOCKET_PALETTE = ["#3b82f6", "#22c55e", "#f59e0b", "#ec4899", "#14b8a6", "#a855f7", "#38bdf8", "#f97316", "#6366f1", "#eab308"];
+    let socketHues = {};   // "in:<id>:<key>" / "out:<id>:<idx>" -> hex
+    function computeSocketHues() {
+        socketHues = {};
+        let k = 0;
+        for (const id of state.order) {
+            const node = state.nodes[id];
+            const info = schemas[node.class_type];
+            const specs = info ? inputSpecList(info) : null;
+            if (specs) {
+                for (const sp of specs) {
+                    const ci = classifySpec(sp.spec);
+                    if (ci.kind !== "socket") continue;
+                    socketHues["in:" + id + ":" + sp.key] = SOCKET_PALETTE[k++ % SOCKET_PALETTE.length];
+                }
+            }
+            const outs = outputsOf(info);
+            if (outs) for (const o of outs) socketHues["out:" + id + ":" + o.idx] = SOCKET_PALETTE[k++ % SOCKET_PALETTE.length];
+        }
+    }
+    const hueOf = (key, fallback) => socketHues[key] || fallback;
+    const edgeKey = (e) => e.from + ":" + e.outIdx + ":" + e.to + ":" + e.key;
 
     const LS_INDEX = "mini_nodes_index_v1";
     const LS_DRAFT = "mini_nodes_draft_v1";
@@ -286,6 +313,7 @@
     let schemas = {};        // class_type -> object_info entry (session cache)
     let nodeIndex = null;    // [{c, d, cat}] trimmed catalogue for search
     let wiring = null;       // {fromId, outIdx, type} while connecting
+    let selectedEdge = null; // edgeKey of the wire whose flow pulse is on
     let toastTimer = null;
     let edgeRaf = 0;
 
@@ -421,6 +449,9 @@
     function hideToast() { els.toast.classList.add("hidden"); }
     // ================= RENDERING =================
     function render(opts) {
+        computeSocketHues();
+        const keys = new Set(allEdges().map(edgeKey));
+        if (selectedEdge && !keys.has(selectedEdge)) selectedEdge = null;
         els.cards.innerHTML = "";
         for (const id of state.order) {
             if (!state.nodes[id]) continue;
@@ -506,7 +537,7 @@
         const chip = el("button", "socket side" + (connected ? " connected" : ""));
         chip.type = "button";
         chip.dataset.sock = kind + ":" + id + ":" + ref;
-        chip.style.setProperty("--tc", typeColor(type));
+        chip.style.setProperty("--tc", hueOf(kind + ":" + id + ":" + ref, "#3b82f6"));
         const label = kind === "in" ? String(ref).replace(/_/g, " ") : String(name !== undefined ? name : ref);
         chip.append(el("span", "sock-pre", kind === "in" ? "IN" : "OUT"), el("span", null, label), el("span", "dot"));
         if (kind === "in") {
@@ -632,6 +663,10 @@
         }
         wires.sort((a, b) => (a.y1 - b.y1) || (a.y2 - b.y2));
 
+        const NS = "http://www.w3.org/2000/svg";
+        const defs = document.createElementNS(NS, "defs");
+        svg.appendChild(defs);
+
         wires.forEach((w, i) => {
             const laneX = laneBase - (i % 5) * 7 - wrapRect.left;
             const dir = w.y2 >= w.y1 ? 1 : -1;
@@ -642,30 +677,53 @@
                 " L " + laneX + " " + (w.y2 - dir * r) +
                 " Q " + laneX + " " + w.y2 + " " + (laneX + r) + " " + w.y2 +
                 " L " + w.x2 + " " + w.y2;
-            const col = typeColor(edgeOutType(w.e.from, w.e.outIdx));
-            const glow = document.createElementNS("http://www.w3.org/2000/svg", "path");
-            glow.setAttribute("d", d);
-            glow.setAttribute("fill", "none");
-            glow.setAttribute("stroke", col);
-            glow.setAttribute("stroke-width", "6");
-            glow.setAttribute("stroke-linecap", "round");
-            glow.setAttribute("opacity", "0.14");
-            const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
-            line.setAttribute("d", d);
-            line.setAttribute("fill", "none");
-            line.setAttribute("stroke", col);
-            line.setAttribute("stroke-width", "2");
-            line.setAttribute("stroke-linecap", "round");
-            line.setAttribute("opacity", "0.85");
-            svg.append(glow, line);
-        });
-    }
+            // gradient from the output socket's hue to the input socket's hue
+            const gid = "wg" + i;
+            const grad = document.createElementNS(NS, "linearGradient");
+            grad.setAttribute("id", gid);
+            grad.setAttribute("gradientUnits", "userSpaceOnUse");
+            grad.setAttribute("x1", String(w.x1)); grad.setAttribute("y1", String(w.y1));
+            grad.setAttribute("x2", String(w.x2)); grad.setAttribute("y2", String(w.y2));
+            const st1 = document.createElementNS(NS, "stop");
+            st1.setAttribute("offset", "0%");
+            st1.setAttribute("stop-color", hueOf("out:" + w.e.from + ":" + w.e.outIdx, "#3b82f6"));
+            const st2 = document.createElementNS(NS, "stop");
+            st2.setAttribute("offset", "100%");
+            st2.setAttribute("stop-color", hueOf("in:" + w.e.to + ":" + w.e.key, "#3b82f6"));
+            grad.append(st1, st2);
+            defs.appendChild(grad);
+            const col = "url(#" + gid + ")";
 
-    function edgeOutType(fromId, outIdx) {
-        const n = state.nodes[fromId];
-        const info = n && schemas[n.class_type];
-        const outs = info && outputsOf(info);
-        return outs && outs[outIdx] ? outs[outIdx].type : "*";
+            const mk = (cls, width, opacity) => {
+                const p = document.createElementNS(NS, "path");
+                p.setAttribute("d", d);
+                p.setAttribute("fill", "none");
+                p.setAttribute("stroke", col);
+                p.setAttribute("stroke-width", String(width));
+                p.setAttribute("stroke-linecap", "round");
+                p.setAttribute("opacity", String(opacity));
+                if (cls) p.setAttribute("class", cls);
+                return p;
+            };
+            const sel = selectedEdge === edgeKey(w.e);
+            svg.append(mk(null, 6, sel ? 0.3 : 0.14), mk(null, 2, 0.85));
+            if (sel) {
+                const flow = mk("edge-flow", 2.5, 0.95);
+                flow.setAttribute("stroke", "#ffffff");
+                svg.append(mk("edge-haze", 9, 0.18), flow);
+            }
+            // wide invisible tap target so the 2px line is easy to hit on a phone
+            const hit = mk(null, 16, 0);
+            hit.setAttribute("class", "edge-hit");
+            hit.setAttribute("stroke", "rgba(0,0,0,0)");
+            hit.setAttribute("tabindex", "0");
+            hit.setAttribute("role", "button");
+            hit.setAttribute("aria-label", "Trace the wire from " + nodeTitle(w.e.from) + " to " + w.e.key.replace(/_/g, " ") + " on " + nodeTitle(w.e.to));
+            const toggle = () => { selectedEdge = selectedEdge === edgeKey(w.e) ? null : edgeKey(w.e); scheduleEdges(); };
+            hit.onclick = toggle;
+            hit.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); hit.click(); } });
+            svg.appendChild(hit);
+        });
     }
     // ================= NODE OPS =================
     function moveNode(id, dir) {
