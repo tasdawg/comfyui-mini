@@ -79,7 +79,7 @@
         .socket.dimmed { opacity: .3; }
         .socket.wiring { border-color: var(--accent); animation: pulse 1.1s ease-in-out infinite; }
         @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(59,130,246,.5); } 50% { box-shadow: 0 0 0 5px rgba(59,130,246,0); } }
-        @media (prefers-reduced-motion: reduce) { .socket.wiring { animation: none; } .node-card.fresh { animation: none; } }
+        @media (prefers-reduced-motion: reduce) { .socket.wiring { animation: none; } .node-card.fresh { animation: none; } .node-card.flash { animation: none; } }
 
         .widget-row { display: flex; align-items: center; gap: 8px; padding: 4px 10px; }
         .widget-label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; width: 104px; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -135,7 +135,7 @@
         .sheet-item:hover { background: #1f2937; border-color: var(--accent); }
         .sheet-item .si-name { font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .sheet-item .si-sub { font-size: 8px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
-        .sheet-item .si-cat { font-size: 8px; color: var(--muted); background: #18181b; border: 1px solid var(--border2); border-radius: 4px; padding: 2px 5px; flex-shrink: 0; }
+        .sheet-item .si-cat { font-size: 8px; color: var(--muted); background: #18181b; border: 1px solid var(--border2); border-radius: 4px; padding: 2px 5px; flex-shrink: 0; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
         /* ---------- toast ---------- */
         #toast {
@@ -145,6 +145,31 @@
             padding: 9px 13px; font-size: 11px; color: #e4e4e7; box-shadow: 0 8px 24px rgba(0,0,0,.5);
         }
         #toast.hidden { display: none; }
+
+        /* ---------- top search ---------- */
+        .bar-search { position: relative; width: 100%; order: 2; }
+        .bar-search input {
+            width: 100%; background: #09090b; border: 1px solid var(--border2); color: #e4e4e7;
+            border-radius: 8px; padding: 8px 12px; font-size: 12px; min-height: 38px;
+        }
+        .bar-search input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+        #top-search-panel {
+            position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 55;
+            max-height: 46vh; overflow-y: auto; background: var(--panel);
+            border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.6);
+            padding: 6px 8px 8px;
+        }
+        #top-search-panel.hidden { display: none; }
+        .panel-sec { font-size: 8px; text-transform: uppercase; letter-spacing: .12em; color: var(--faint); padding: 6px 6px 3px; }
+        #top-search-panel .sheet-item { margin-bottom: 4px; }
+        #top-search-panel .sheet-status { padding: 8px 6px; }
+
+        /* ---------- card flash (jump-to highlight) ---------- */
+        .node-card.flash { animation: flashRing 1.6s ease-out; }
+        @keyframes flashRing {
+            0% { box-shadow: 0 0 0 0 rgba(59,130,246,.7); border-color: var(--accent); }
+            100% { box-shadow: 0 0 0 16px rgba(59,130,246,0); border-color: var(--border); }
+        }
 
         :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
         ::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -163,6 +188,10 @@
             <button id="btn-export" class="bar-btn" aria-label="Export workflow JSON file">Export</button>
             <button id="btn-reset" class="bar-btn danger" aria-label="Reset to seed workflow">Reset</button>
         </div>
+        <div class="bar-search">
+            <input id="top-search" type="search" placeholder="Search the board, or the catalogue to add…" aria-label="Search nodes on the board and in the catalogue" autocomplete="off">
+            <div id="top-search-panel" class="hidden" aria-label="Search results"></div>
+        </div>
         <div id="stats" role="status">Loading…</div>
     </header>
 
@@ -174,6 +203,7 @@
 
     <div id="wire-banner" class="hidden" role="status">
         <span id="wire-text"></span>
+        <button id="wire-list" class="bar-btn" aria-label="List nodes on the board to jump to">List nodes</button>
         <button id="wire-cancel" class="bar-btn" aria-label="Cancel wiring">Cancel</button>
     </div>
 
@@ -196,6 +226,15 @@
         </div>
         <div id="open-status" class="sheet-status" role="status"></div>
         <ul id="open-list" class="sheet-list"></ul>
+    </section>
+
+    <section id="sheet-conn" class="sheet hidden" role="dialog" aria-modal="true" aria-label="Node list">
+        <div class="sheet-head">
+            <h2 id="conn-title">Nodes</h2>
+            <button class="icon-btn" id="conn-close" aria-label="Close node list">✕</button>
+        </div>
+        <div id="conn-status" class="sheet-status" role="status"></div>
+        <ul id="conn-list" class="sheet-list"></ul>
     </section>
 
     <div id="toast" class="hidden" role="status" aria-live="polite">
@@ -245,11 +284,13 @@
     const $ = (id) => document.getElementById(id);
     const els = {
         cards: $("cards"), stats: $("stats"), graphEmpty: $("graph-empty"), edges: $("edges"), wrap: $("graph-wrap"),
-        banner: $("wire-banner"), bannerText: $("wire-text"), bannerCancel: $("wire-cancel"),
+        banner: $("wire-banner"), bannerText: $("wire-text"), bannerCancel: $("wire-cancel"), bannerList: $("wire-list"),
         toast: $("toast"), toastMsg: $("toast-msg"), toastAction: $("toast-action"),
         scrim: $("sheet-scrim"),
         search: $("sheet-search"), searchInput: $("search-input"), searchStatus: $("search-status"), searchResults: $("search-results"), searchClose: $("search-close"),
         open: $("sheet-open"), openStatus: $("open-status"), openList: $("open-list"), openClose: $("open-close"),
+        conn: $("sheet-conn"), connTitle: $("conn-title"), connStatus: $("conn-status"), connList: $("conn-list"), connClose: $("conn-close"),
+        topSearch: $("top-search"), topPanel: $("top-search-panel"),
     };
 
     function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
@@ -729,6 +770,166 @@
     }
     els.bannerCancel.onclick = cancelWiring;
 
+    // ================= JUMP / CONNECT HELPERS =================
+    function flashCard(id) {
+        const card = els.cards.querySelector('[data-id="' + CSS.escape(id) + '"]');
+        if (!card) return;
+        card.scrollIntoView({ behavior: "smooth", block: "center" });
+        card.classList.remove("flash");
+        void card.offsetWidth; // restart the animation
+        card.classList.add("flash");
+        setTimeout(() => card.classList.remove("flash"), 1800);
+    }
+
+    function socketInputsOf(id) {
+        const node = state.nodes[id];
+        const info = node && schemas[node.class_type];
+        const specs = info && inputSpecList(info);
+        if (!specs) return [];
+        return specs
+            .map((sp) => ({ key: sp.key, ci: classifySpec(sp.spec) }))
+            .filter((x) => x.ci.kind === "socket")
+            .map((x) => ({ key: x.key, type: x.ci.type }));
+    }
+    function freeSocketInputs(id) {
+        const node = state.nodes[id];
+        if (!node) return [];
+        return socketInputsOf(id).filter((x) => !isLink((node.inputs || {})[x.key]));
+    }
+
+    function connRow(label, sub, badge, onTap) {
+        const li = el("li");
+        const btn = el("button", "sheet-item");
+        btn.type = "button";
+        btn.append(el("span", "si-name", label));
+        if (sub) btn.appendChild(el("span", "si-sub", sub));
+        if (badge) btn.appendChild(el("span", "si-cat", badge));
+        btn.onclick = onTap;
+        li.appendChild(btn);
+        return li;
+    }
+    function skipRow() {
+        return connRow("Skip — wire it manually", null, null, () => closeSheets());
+    }
+
+    // ---- jump list while wiring (banner: List nodes) ----
+    function openConnNodes() {
+        els.connTitle.textContent = "Jump to node";
+        els.connStatus.textContent = wiring
+            ? "Wiring " + wiring.type + " — pick a node to scroll to, then tap its input."
+            : "Pick a node to scroll to.";
+        els.connList.innerHTML = "";
+        if (!state.order.length) { els.connStatus.textContent = "No nodes on the board yet."; openSheet("conn"); return; }
+        for (const id of state.order) {
+            const free = freeSocketInputs(id).filter((x) => !wiring || typesCompatible(x.type, wiring.type));
+            const badge = wiring
+                ? free.length + (free.length === 1 ? " match" : " matches")
+                : free.length + (free.length === 1 ? " input" : " inputs");
+            els.connList.appendChild(connRow(nodeTitle(id), state.nodes[id].class_type, badge, () => {
+                closeSheets();
+                flashCard(id);
+                if (wiring) toast('Tap the glowing input on "' + nodeTitle(id) + '"');
+            }));
+        }
+        openSheet("conn");
+    }
+    els.bannerList.onclick = openConnNodes;
+
+    // ---- top search: board jump + catalogue add ----
+    let topSearchTimer = 0;
+    function hideTopSearch() { els.topPanel.classList.add("hidden"); }
+    els.topSearch.addEventListener("input", () => { clearTimeout(topSearchTimer); topSearchTimer = setTimeout(topSearchRun, 120); });
+    els.topSearch.addEventListener("focus", () => { if (els.topSearch.value.trim()) topSearchRun(); });
+    document.addEventListener("click", (e) => { if (!e.target.closest(".bar-search")) hideTopSearch(); });
+
+    async function topSearchRun() {
+        const term = els.topSearch.value.trim().toLowerCase();
+        if (!term) { hideTopSearch(); return; }
+        const boardHits = state.order.filter((id) => {
+            const n = state.nodes[id];
+            return nodeTitle(id).toLowerCase().includes(term) || (n.class_type || "").toLowerCase().includes(term);
+        });
+        let catHits = [], catError = null;
+        try {
+            const index = await ensureIndex();
+            if (els.topSearch.value.trim().toLowerCase() !== term) return; // user typed again while fetching
+            catHits = index.filter((n) => n.c.toLowerCase().includes(term) || n.d.toLowerCase().includes(term)).slice(0, 25);
+        } catch (e) { catError = e.message; }
+        const panel = els.topPanel;
+        panel.innerHTML = "";
+        if (boardHits.length) {
+            panel.appendChild(el("div", "panel-sec", "On this board"));
+            for (const id of boardHits) {
+                panel.appendChild(connRow(nodeTitle(id), state.nodes[id].class_type, "jump", () => {
+                    hideTopSearch(); els.topSearch.value = ""; flashCard(id);
+                }));
+            }
+        }
+        if (catHits.length) {
+            panel.appendChild(el("div", "panel-sec", "Add from catalogue"));
+            for (const n of catHits) {
+                panel.appendChild(connRow(n.d, n.c, n.cat, () => {
+                    hideTopSearch(); els.topSearch.value = ""; addNode(n.c);
+                }));
+            }
+        }
+        if (!boardHits.length && !catHits.length && !catError) {
+            panel.appendChild(el("div", "sheet-status", "No matches for “" + term + "”."));
+        } else if (catError) {
+            panel.appendChild(el("div", "sheet-status", "Catalogue unavailable (" + catError + "). Board results still shown."));
+        }
+        panel.classList.remove("hidden");
+    }
+
+    // ---- post-import: ask what to connect the new node's inputs to ----
+    let connState = { mode: "inputs", targetId: null, inputKey: null };
+    function openConnInputs(targetId) {
+        connState = { mode: "inputs", targetId, inputKey: null };
+        const inputs = freeSocketInputs(targetId);
+        els.connTitle.textContent = 'Connect "' + nodeTitle(targetId) + '"';
+        els.connStatus.textContent = inputs.length + " unconnected input" + (inputs.length === 1 ? "" : "s") + " — pick a source for each, or skip.";
+        els.connList.innerHTML = "";
+        for (const x of inputs) {
+            els.connList.appendChild(connRow(x.key.replace(/_/g, " "), x.type, "connect", () => openConnSources(targetId, x.key)));
+        }
+        els.connList.appendChild(skipRow());
+        openSheet("conn");
+    }
+    function openConnSources(targetId, key) {
+        connState = { mode: "sources", targetId, inputKey: key };
+        const sp = socketInputsOf(targetId).find((x) => x.key === key);
+        const inType = sp ? sp.type : "*";
+        els.connTitle.textContent = 'Source for "' + key.replace(/_/g, " ") + '"';
+        els.connList.innerHTML = "";
+        let any = false;
+        for (const id of state.order) {
+            if (id === targetId) continue;
+            const info = schemas[state.nodes[id].class_type];
+            const outs = outputsOf(info);
+            if (!outs) continue;
+            for (const o of outs) {
+                if (!typesCompatible(inType, o.type)) continue;
+                any = true;
+                els.connList.appendChild(connRow(nodeTitle(id), o.name, o.type, () => {
+                    state.nodes[targetId].inputs = state.nodes[targetId].inputs || {};
+                    state.nodes[targetId].inputs[key] = [id, o.idx];
+                    render();
+                    flashCard(targetId);
+                    toast("Connected " + nodeTitle(id) + " → " + key);
+                    if (freeSocketInputs(targetId).length) openConnInputs(targetId);
+                    else { closeSheets(); toast('"' + nodeTitle(targetId) + '" fully wired'); }
+                }));
+            }
+        }
+        if (!any) els.connStatus.textContent = "No compatible outputs on the board yet (" + inType + ") — add a source node via search.";
+        else els.connStatus.textContent = "Compatible " + inType + " outputs on the board:";
+        els.connList.appendChild(skipRow());
+    }
+    function maybeOfferConnect(id) {
+        if (!freeSocketInputs(id).length) return;
+        setTimeout(() => openConnInputs(id), 350); // let the new card render and scroll settle first
+    }
+
     // ================= SEARCH / ADD NODE =================
     let searchTimer = 0;
     async function ensureIndex() {
@@ -807,7 +1008,12 @@
         render({ freshId: id });
         const card = els.cards.querySelector('[data-id="' + CSS.escape(id) + '"]');
         if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
-        toast('Added "' + nodeTitle(id) + '" — wire its inputs, then set its values');
+        if (freeSocketInputs(id).length) {
+            toast('Added "' + nodeTitle(id) + '"');
+            maybeOfferConnect(id);
+        } else {
+            toast('Added "' + nodeTitle(id) + '" — set its values');
+        }
     }
 
     // ================= SHEETS =================
@@ -819,12 +1025,19 @@
         els.scrim.classList.add("hidden");
         els.search.classList.add("hidden");
         els.open.classList.add("hidden");
+        els.conn.classList.add("hidden");
+        hideTopSearch();
     }
     els.scrim.onclick = closeSheets;
     els.searchClose.onclick = closeSheets;
     els.openClose.onclick = closeSheets;
+    els.connClose.onclick = closeSheets;
     document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") { if (!els.search.classList.contains("hidden") || !els.open.classList.contains("hidden")) closeSheets(); else cancelWiring(); }
+        if (e.key === "Escape") {
+            if (!els.search.classList.contains("hidden") || !els.open.classList.contains("hidden") || !els.conn.classList.contains("hidden")) closeSheets();
+            else if (!els.topPanel.classList.contains("hidden")) hideTopSearch();
+            else cancelWiring();
+        }
     });
 
     $("btn-add").onclick = () => {
