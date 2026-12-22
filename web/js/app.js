@@ -3195,8 +3195,14 @@ function renderBatchReel() {
                 + `<div class="batch-card-err-msg">${esc(String(rec.error).slice(0, 80))}</div>`;
         } else {
             const src = rec.headline ? viewUrl(rec.headline) : '';
-            card.innerHTML = `<img class="batch-card-img" loading="lazy" src="${src}" alt="">`
+            card.innerHTML = `<div class="batch-card-imgwrap"><img class="batch-card-img" loading="lazy" src="${src}" alt="">`
+                + `<span class="batch-card-zoom" aria-hidden="true"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v6m3-3H7"></path></svg></span></div>`
                 + `<div class="batch-card-name" title="${esc(rec.image)}">${esc(rec.image)}</div>`;
+            // Tap the thumbnail to pop the full-size image up for a closer look
+            // before deciding keep/discard. (The modal sits above the reel.)
+            const imgWrap = card.querySelector('.batch-card-imgwrap');
+            imgWrap.title = 'View full size';
+            imgWrap.onclick = () => { if (rec.headline) openModal(viewUrl(rec.headline)); };
             const btns = document.createElement('div');
             btns.className = 'batch-card-btns';
             const keep = document.createElement('button');

@@ -98,6 +98,11 @@
         .batch-card.batch-kept { border-color: #3b82f6; box-shadow: 0 0 0 1px rgba(59,130,246,.4); }
         .batch-card.batch-err { border-color: #7f1d1d; }
         .batch-card-img { width: 100%; height: 78px; object-fit: cover; display: block; background: #09090b; }
+        .batch-card-imgwrap { position: relative; cursor: pointer; }
+        .batch-card-imgwrap:active .batch-card-img { opacity: .65; }
+        .batch-card-zoom { position: absolute; right: 4px; bottom: 4px; width: 18px; height: 18px; border-radius: 999px; background: rgba(9,9,11,.72); border: 1px solid #27272a; display: flex; align-items: center; justify-content: center; color: #a1a1aa; pointer-events: none; }
+        .batch-card-zoom svg { width: 11px; height: 11px; }
+        .batch-card:hover .batch-card-zoom { color: #60a5fa; border-color: #3b82f6; }
         .batch-card-none { display: flex; align-items: center; justify-content: center; color: #f87171; font-size: 18px; }
         .batch-card-name { font-size: 8px; color: #71717a; padding: 4px 6px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .batch-card-err-msg { font-size: 8px; color: #f87171; padding: 0 6px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
