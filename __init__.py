@@ -4,6 +4,7 @@ import shutil
 import uuid
 import random
 import hashlib
+import asyncio
 import server
 import time
 import execution
@@ -455,12 +456,7 @@ async def mini_run(request):
                 "class_type": node_data.get("class_type", ""),
             }
 
-        # 3. Persist the updated graph so the edits survive a reload.
-        with open(logic_path, "w", encoding="utf-8") as f:
-            json.dump(logic, f, indent=2)
-            os.fsync(f.fileno())
-
-        # 4. Merge logic + meta for execution.
+        # 3. Merge logic + meta for execution.
         merged = merge_workflow_data(logic, meta)
 
         # 5. Fresh seed on every run (matches the previous client-side behaviour).
@@ -498,6 +494,12 @@ async def mini_run(request):
         if not valid[0]:
             return web.json_response({"error": valid[1], "node_errors": valid[3]}, status=400)
 
+        # Persist the validated graph so the edits survive a reload — only after
+        # validation passes, so a blocked run never leaves an invalid node on disk.
+        with open(logic_path, "w", encoding="utf-8") as f:
+            json.dump(logic, f, indent=2)
+            os.fsync(f.fileno())
+
         outputs_to_execute = valid[2]
         extra_data = { "extra_pnginfo": { "workflow": meta_workflow } }
         if client_id: extra_data["client_id"] = client_id
@@ -507,6 +509,9 @@ async def mini_run(request):
         # so supply it here or KSampler emits no preview bytes at all and the
         # live preview never appears. "auto" -> Latent2RGB, same as the web UI.
         extra_data.setdefault("preview_method", body.get("preview_method") or "auto")
+        # Stamp WHERE the job came from so the queue manager can label it
+        # ("run", or whatever the client sends: "batch", "sweep", ...).
+        extra_data["mini_source"] = str(body.get("source") or "run")[:24]
 
         sensitive = {}
         for k in execution.SENSITIVE_EXTRA_DATA_KEYS:
@@ -784,6 +789,239 @@ async def save_favorites(request):
     except Exception as e:
         print(f"[ComfyMini] Error saving favorites: {e}")
         return web.json_response({"error": str(e)}, status=500)
+
+
+# ============================================================================
+# PHONE-FEATURE ROUTES: provenance, queue view, duplicate cleaner
+# ============================================================================
+
+def _resolve_image_path(request):
+    """Shared (filename, subfolder, type) -> absolute path resolver with a
+    path-traversal guard. Returns (path, None) or (None, error-response)."""
+    filename = os.path.basename(request.query.get("filename", ""))
+    subfolder = request.query.get("path", "") or request.query.get("subfolder", "")
+    folder_type = request.query.get("type", "output")
+    if not filename or not filename.lower().endswith(IMAGE_EXTS):
+        return None, web.json_response({"error": "Not an image"}, status=400)
+    if folder_type == "input":
+        src_dir = folder_paths.get_input_directory()
+    elif folder_type == "temp":
+        src_dir = folder_paths.get_temp_directory()
+    else:
+        src_dir = OUTPUT_DIR
+    target = os.path.abspath(os.path.join(src_dir, subfolder))
+    if not target.startswith(os.path.abspath(src_dir)):
+        return None, web.json_response({"error": "Invalid path"}, status=403)
+    full = os.path.join(target, filename)
+    if not os.path.isfile(full):
+        return None, web.json_response({"error": "File not found"}, status=404)
+    return full, None
+
+
+# --- PROVENANCE ("how was this made?"): ComfyUI embeds the api prompt + UI
+# workflow as PNG tEXt chunks. Read them back and summarise the node graph so
+# the client can show a compact recipe. Summaries are cached like thumbs
+# (key includes mtime, so a re-run regenerating the file invalidates it). ---
+PROVENANCE_DIR = os.path.join(WEBROOT, "provenance")
+
+@server.PromptServer.instance.routes.get("/mini/provenance")
+async def get_provenance(request):
+    full, err = _resolve_image_path(request)
+    if err: return err
+    try: mtime = int(os.path.getmtime(full))
+    except OSError: return web.json_response({"error": "File not found"}, status=404)
+
+    os.makedirs(PROVENANCE_DIR, exist_ok=True)
+    cache_key = hashlib.sha1(full.encode("utf-8") + f"|{mtime}".encode()).hexdigest()
+    cache_path = os.path.join(PROVENANCE_DIR, cache_key + ".json")
+    if os.path.isfile(cache_path):
+        return web.FileResponse(cache_path)
+
+    try:
+        with Image.open(full) as im:
+            info = im.info or {}
+        prompt_raw = info.get("prompt")
+        if not prompt_raw:
+            return web.json_response({"has_meta": False})
+        api_prompt = json.loads(prompt_raw) if isinstance(prompt_raw, str) else prompt_raw
+        if not isinstance(api_prompt, dict):
+            return web.json_response({"has_meta": False})
+
+        # UI workflow chunk: node id -> title (for friendlier labels).
+        titles = {}
+        workflow_raw = info.get("workflow")
+        if workflow_raw:
+            try:
+                ui = json.loads(workflow_raw) if isinstance(workflow_raw, str) else workflow_raw
+                for n in (ui.get("nodes") or []):
+                    if isinstance(n, dict) and n.get("id") is not None:
+                        t = n.get("title") or n.get("type") or ""
+                        if t: titles[str(n["id"])] = str(t)
+            except Exception:
+                pass
+
+        def is_link(v):
+            return (isinstance(v, list) and len(v) == 2
+                    and isinstance(v[0], (str, int)) and isinstance(v[1], int)
+                    and not isinstance(v[0], bool))
+
+        nodes_out = []
+        links_out = []
+        for nid, nd in api_prompt.items():
+            if not isinstance(nd, dict): continue
+            ct = str(nd.get("class_type", ""))
+            values = []
+            for k, v in (nd.get("inputs") or {}).items():
+                if is_link(v):
+                    links_out.append({"from": str(v[0]), "to": str(nid), "input": str(k)})
+                    continue
+                sv = v if isinstance(v, str) else json.dumps(v)
+                if len(sv) > 72: sv = sv[:69] + "…"
+                values.append(f"{k}: {sv}")
+            nodes_out.append({
+                "id": str(nid),
+                "class_type": ct,
+                "title": titles.get(str(nid)) or ct,
+                "values": values[:8],
+            })
+
+        out = {"has_meta": True, "nodes": nodes_out, "links": links_out}
+        with open(cache_path, "w", encoding="utf-8") as f:
+            json.dump(out, f)
+        return web.json_response(out)
+    except Exception as e:
+        return web.json_response({"error": str(e)}, status=500)
+
+
+# --- QUEUE VIEW: a compact summary of what's running / pending, for the
+# queue manager panel. The raw /queue payload carries whole prompts + UI
+# workflows (megabytes); this keeps only labels. ---
+@server.PromptServer.instance.routes.get("/mini/queue_view")
+async def queue_view(request):
+    ps = server.PromptServer.instance
+    try:
+        running, pending = ps.prompt_queue.get_current_queue_volatile()
+    except Exception as e:
+        return web.json_response({"error": str(e)}, status=500)
+
+    def summarize(item):
+        # Queue item: [number, prompt_id, prompt, extra_data, outputs_to_execute, (sensitive)]
+        row = list(item) + [None] * 6
+        number, pid, prompt, extra = row[0], row[1], row[2], row[3]
+        classes = []
+        if isinstance(prompt, dict):
+            for nd in prompt.values():
+                if isinstance(nd, dict) and nd.get("class_type"):
+                    classes.append(str(nd["class_type"]))
+        extra = extra if isinstance(extra, dict) else {}
+        return {
+            "number": number,
+            "prompt_id": str(pid) if pid else "",
+            "node_count": len(classes),
+            "classes": classes[:12],
+            "source": str(extra.get("mini_source") or ""),
+            "create_time": extra.get("create_time"),
+        }
+
+    return web.json_response({
+        "running": [summarize(x) for x in running],
+        "pending": [summarize(x) for x in pending],
+    })
+
+
+# --- STORAGE & DUPLICATE CLEANER: hash every image under Input + Output
+# (recursively), group byte-identical files, and delete selected copies.
+# Scanning runs in a worker thread so a big output folder can't freeze the
+# event loop. ---
+@server.PromptServer.instance.routes.get("/mini/dupes")
+async def find_dupes(request):
+    MAX_FILES = 8000
+    MAX_BYTES = 100 * 1024 * 1024
+
+    def scan():
+        bases = [("input", folder_paths.get_input_directory()), ("output", OUTPUT_DIR)]
+        by_hash = {}
+        total = 0
+        for ftype, base in bases:
+            if not base or not os.path.isdir(base): continue
+            for root, dirs, files in os.walk(base):
+                dirs[:] = [d for d in dirs if not d.startswith(".")]
+                for fn in files:
+                    if fn.startswith(".") or not fn.lower().endswith(IMAGE_EXTS): continue
+                    full = os.path.join(root, fn)
+                    try: st = os.stat(full)
+                    except OSError: continue
+                    if st.st_size == 0 or st.st_size > MAX_BYTES: continue
+                    total += 1
+                    if total > MAX_FILES: return by_hash, total
+                    rel = os.path.relpath(root, base).replace("\\", "/")
+                    rel = "" if rel == "." else rel
+                    try:
+                        with open(full, "rb") as fh: h = hashlib.md5(fh.read()).hexdigest()
+                    except OSError: continue
+                    g = by_hash.setdefault(h, {"size": st.st_size, "files": []})
+                    g["files"].append({"filename": fn, "subfolder": rel, "type": ftype, "mtime": int(st.st_mtime)})
+        return by_hash, total
+
+    try:
+        by_hash, total = await asyncio.to_thread(scan)
+    except Exception as e:
+        return web.json_response({"error": str(e)}, status=500)
+
+    groups = []
+    reclaim = 0
+    for h, g in by_hash.items():
+        if len(g["files"]) < 2: continue
+        files = sorted(g["files"], key=lambda f: f["mtime"])
+        groups.append({"hash": h[:12], "size": g["size"], "files": files})
+        reclaim += g["size"] * (len(files) - 1)
+    groups.sort(key=lambda g: g["size"] * (len(g["files"]) - 1), reverse=True)
+    return web.json_response({"total_files": total, "reclaimable": reclaim, "groups": groups})
+
+@server.PromptServer.instance.routes.post("/mini/delete_files")
+async def delete_files(request):
+    try:
+        data = await request.json()
+        items = data.get("files") or []
+    except Exception:
+        return web.json_response({"error": "JSON body required"}, status=400)
+
+    input_dir = folder_paths.get_input_directory()
+    deleted, failed = [], []
+    for it in items:
+        if not isinstance(it, dict): continue
+        raw = str(it.get("filename", ""))
+        fn = os.path.basename(raw)
+        sub = str(it.get("subfolder", "") or "").replace("\\", "/")
+        ftype = str(it.get("type", "output"))
+        if not fn or not fn.lower().endswith(IMAGE_EXTS):
+            failed.append({"filename": raw, "error": "not an image"}); continue
+        src = input_dir if ftype == "input" else (folder_paths.get_temp_directory() if ftype == "temp" else OUTPUT_DIR)
+        target = os.path.abspath(os.path.join(src, sub, fn))
+        if not target.startswith(os.path.abspath(src)):
+            failed.append({"filename": raw, "error": "invalid path"}); continue
+        if not os.path.isfile(target):
+            failed.append({"filename": raw, "error": "missing"}); continue
+        try:
+            os.remove(target)
+            deleted.append(raw)
+        except OSError as e:
+            failed.append({"filename": raw, "error": str(e)})
+
+    # Keep favorites honest: drop names of files we just deleted.
+    if deleted:
+        try:
+            if os.path.exists(FAVORITES_FILE):
+                with open(FAVORITES_FILE, 'r', encoding='utf-8') as f: favs = json.load(f)
+                if isinstance(favs, list):
+                    kept = [x for x in favs if os.path.basename(str(x)) not in {os.path.basename(d) for d in deleted}]
+                    if len(kept) != len(favs):
+                        with open(FAVORITES_FILE, 'w', encoding='utf-8') as f: json.dump(kept, f)
+        except Exception as e:
+            print(f"[ComfyMini] Favorites prune after delete failed: {e}")
+
+    print(f"[ComfyMini] delete_files: removed {len(deleted)}, failed {len(failed)}")
+    return web.json_response({"deleted": len(deleted), "failed": failed})
 
 
 NODE_CLASS_MAPPINGS = {}

@@ -566,7 +566,7 @@ async function executeStep(index) {
     }
 
     try {
-        const payload = { client_id: clientId, prompt: apiPrompt };
+        const payload = { client_id: clientId, prompt: apiPrompt, extra_data: { mini_source: 'automation' } };
         const res = await fetch('/prompt', { method: 'POST', body: JSON.stringify(payload) });
         if (!res.ok) throw new Error("API Error");
         

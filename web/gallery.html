@@ -77,6 +77,24 @@
 
         ::-webkit-scrollbar { width: 6px; height: 6px; }
         ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 3px; }
+
+        /* --- Storage & duplicate cleaner --- */
+        .clean-group { background: #121212; border: 1px solid #1f2937; border-radius: 8px; padding: 8px; }
+        .clean-group-head { display: flex; align-items: center; gap: 6px; font-size: 10px; color: #a1a1aa; margin-bottom: 4px; }
+        .clean-group-head b { color: #e4e4e7; }
+        .clean-reclaim { margin-left: auto; color: #4ade80; font-size: 9px; font-weight: 700; white-space: nowrap; }
+        .clean-file { display: flex; align-items: center; gap: 8px; padding: 5px 2px; border-top: 1px solid #18181b; }
+        .clean-file img { width: 34px; height: 34px; object-fit: cover; border-radius: 4px; border: 1px solid #27272a; flex-shrink: 0; }
+        .clean-file input { accent-color: #3b82f6; width: 15px; height: 15px; flex-shrink: 0; cursor: pointer; }
+        .clean-file .cf-main { flex: 1; min-width: 0; }
+        .clean-file .cf-name { font-size: 9.5px; color: #d4d4d8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .clean-file .cf-sub { font-size: 8.5px; color: #52525b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .clean-file .cf-type { font-size: 8px; font-weight: 700; text-transform: uppercase; padding: 1px 4px; border-radius: 3px; flex-shrink: 0; }
+        .cf-type.output { color: #4ade80; background: rgba(74, 222, 128, .12); }
+        .cf-type.input { color: #60a5fa; background: rgba(96, 165, 250, .12); }
+        #clean-toast { position: fixed; bottom: 70px; left: 50%; transform: translateX(-50%); z-index: 120; background: #121212; border: 1px solid #27272a; color: #d4d4d8; border-radius: 8px; padding: 8px 14px; font-size: 10px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s; box-shadow: 0 4px 16px rgba(0, 0, 0, .5); max-width: 86vw; text-align: center; }
+        #clean-toast.show { opacity: 1; }
+        #clean-toast.err { border-color: #7f1d1d; color: #fca5a5; }
     </style>
 </head>
 <body>
@@ -90,6 +108,9 @@
             <button id="btn-input" class="tab-btn text-xs px-3 py-1 rounded uppercase font-bold transition-colors">INPUT</button>
             <button id="btn-refresh" class="text-zinc-500 hover:text-white active:scale-90 transition-colors p-1" title="Refresh">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h5M20 20v-5h-5M5.5 9a7 7 0 0111.4-2.5L20 9M4 15l3.1 2.5A7 7 0 0018.5 15"></path></svg>
+            </button>
+            <button id="btn-clean" class="text-zinc-500 hover:text-white active:scale-90 transition-colors p-1" title="Clean up duplicate images">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
             </button>
         </div>
     </header>
@@ -144,6 +165,25 @@
             <div id="sendto-list" class="overflow-y-auto p-2 flex-1 min-h-0 flex flex-col gap-1"></div>
         </div>
     </div>
+
+    <!-- Storage & duplicate cleaner -->
+    <div id="clean-overlay" style="display:none;" class="fixed inset-0 z-[104] bg-black/70 backdrop-blur-[2px]">
+        <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[94vw] max-w-md max-h-[80vh] flex flex-col bg-[#0d0d0f] border border-[#27272a] rounded-xl shadow-2xl overflow-hidden">
+            <div class="flex items-center justify-between px-4 py-3 border-b border-[#1f2937] shrink-0">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-zinc-300">Clean up duplicates</span>
+                <button id="clean-close" class="text-zinc-500 hover:text-white p-1 transition-colors" title="Close">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+            <div id="clean-status" class="text-center text-zinc-500 text-[10px] py-4 uppercase tracking-wider shrink-0"></div>
+            <div id="clean-list" class="overflow-y-auto p-2 flex-1 min-h-0 flex flex-col gap-2"></div>
+            <div class="shrink-0 flex items-center gap-2 px-3 py-2 border-t border-[#1f2937] bg-[#0a0a0a]">
+                <span id="clean-count" class="text-[10px] text-zinc-500 flex-1"></span>
+                <button id="clean-delete" class="overlay-btn" style="background:#7f1d1d;" disabled>Delete selected</button>
+            </div>
+        </div>
+    </div>
+    <div id="clean-toast"></div>
 
     <script type="module">
         // --- STATE ---
@@ -214,6 +254,141 @@
         let zoomTx = 0;
         let zoomTy = 0;
         let lastTapTime = 0;
+
+        // --- STORAGE & DUPLICATE CLEANER ---
+        // Scans Input + Output for byte-identical images (server hashes them),
+        // lists the duplicate groups, and deletes whatever is checked. Default
+        // selection keeps the OLDEST copy of each group.
+        const cleanEls = {
+            overlay: document.getElementById('clean-overlay'),
+            status: document.getElementById('clean-status'),
+            list: document.getElementById('clean-list'),
+            count: document.getElementById('clean-count'),
+            deleteBtn: document.getElementById('clean-delete'),
+            closeBtn: document.getElementById('clean-close'),
+            toast: document.getElementById('clean-toast'),
+        };
+        let cleanSelected = [];   // [{filename, subfolder, type}] checked for deletion
+
+        function fmtBytes(n) {
+            if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + ' MB';
+            if (n >= 1024) return (n / 1024).toFixed(0) + ' KB';
+            return n + ' B';
+        }
+
+        function cleanToast(msg, isErr) {
+            const t = cleanEls.toast;
+            if (!t) return;
+            t.textContent = msg;
+            t.className = (isErr ? 'err ' : '') + 'show';
+            clearTimeout(t.__timer);
+            t.__timer = setTimeout(() => { t.className = t.className.replace('show', '').trim(); }, 4000);
+        }
+
+        function openCleaner() {
+            cleanEls.overlay.style.display = 'block';
+            scanDupes();
+        }
+        function closeCleaner() {
+            cleanEls.overlay.style.display = 'none';
+        }
+
+        async function scanDupes() {
+            cleanEls.status.textContent = 'Hashing images… (big folders take a few seconds)';
+            cleanEls.list.innerHTML = '';
+            cleanSelected = [];
+            updateCleanCount();
+            try {
+                const res = await fetch('/mini/dupes');
+                const data = res.ok ? await res.json() : {};
+                if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+                renderCleanGroups(data);
+            } catch (e) {
+                cleanEls.status.textContent = '';
+                cleanEls.list.innerHTML = `<div class="col-span-full text-center text-red-400 text-[10px] uppercase tracking-widest p-4">Scan failed: ${e.message}</div>`;
+            }
+        }
+
+        function renderCleanGroups(data) {
+            const groups = data.groups || [];
+            const summary = `${data.total_files || 0} files scanned · ${groups.length} duplicate group${groups.length === 1 ? '' : 's'} · ${fmtBytes(data.reclaimable || 0)} reclaimable`;
+            cleanEls.status.textContent = summary;
+            cleanEls.list.innerHTML = '';
+            if (!groups.length) {
+                cleanEls.list.innerHTML = '<div class="text-center text-zinc-600 text-[10px] uppercase tracking-widest p-6">No duplicates found — storage is tidy</div>';
+                return;
+            }
+            for (const g of groups) {
+                const groupEl = document.createElement('div');
+                groupEl.className = 'clean-group';
+                const head = document.createElement('div');
+                head.className = 'clean-group-head';
+                head.innerHTML = `<b>${g.files.length} identical</b> · ${fmtBytes(g.size)} each<span class="clean-reclaim">frees ${fmtBytes(g.size * (g.files.length - 1))}</span>`;
+                groupEl.appendChild(head);
+                g.files.forEach((f, idx) => {
+                    const row = document.createElement('label');
+                    row.className = 'clean-file';
+                    const cb = document.createElement('input');
+                    cb.type = 'checkbox';
+                    cb.checked = idx > 0;   // keep the oldest, flag the rest
+                    const sub = (f.subfolder ? f.subfolder + '/' : '') + f.filename;
+                    row.innerHTML = '';
+                    const im = document.createElement('img');
+                    im.loading = 'lazy';
+                    im.alt = f.filename;
+                    im.src = `/mini/thumb?filename=${encodeURIComponent(f.filename)}&path=${encodeURIComponent(f.subfolder || '')}&type=${f.type}&size=96`;
+                    const main = document.createElement('div');
+                    main.className = 'cf-main';
+                    main.innerHTML = `<div class="cf-name">${f.filename.replace(/\.[^/.]+$/, '')}</div><div class="cf-sub">${sub}</div>`;
+                    const type = document.createElement('span');
+                    type.className = 'cf-type ' + f.type;
+                    type.textContent = f.type;
+                    row.append(cb, im, main, type);
+                    cb.addEventListener('change', () => {
+                        if (cb.checked) cleanSelected.push(f);
+                        else cleanSelected = cleanSelected.filter((x) => !(x.filename === f.filename && x.subfolder === f.subfolder && x.type === f.type));
+                        updateCleanCount();
+                    });
+                    groupEl.appendChild(row);
+                });
+                cleanEls.list.appendChild(groupEl);
+            }
+            // The renderer pre-checks everything but the oldest file per group;
+            // seed the selection from those boxes so "checked" and "will be
+            // deleted" always mean the same thing.
+            cleanSelected = [];
+            for (const g of groups) for (let i = 1; i < g.files.length; i++) cleanSelected.push(g.files[i]);
+            updateCleanCount();
+        }
+
+        function updateCleanCount() {
+            cleanEls.count.textContent = cleanSelected.length ? `${cleanSelected.length} file(s) selected` : '';
+            cleanEls.deleteBtn.disabled = !cleanSelected.length;
+            cleanEls.deleteBtn.style.opacity = cleanSelected.length ? '1' : '.45';
+        }
+
+        async function deleteSelected() {
+            if (!cleanSelected.length) return;
+            const n = cleanSelected.length;
+            cleanEls.deleteBtn.disabled = true;
+            try {
+                const res = await fetch('/mini/delete_files', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ files: cleanSelected })
+                });
+                const data = res.ok ? await res.json() : {};
+                if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+                cleanToast(`Deleted ${data.deleted || 0} file(s)` + ((data.failed || []).length ? ` · ${data.failed.length} failed` : ''), (data.failed || []).length > 0);
+                cleanSelected = [];
+                listingCache.clear();
+                await loadGallery();
+                await scanDupes();
+            } catch (e) {
+                cleanToast('Delete failed: ' + e.message, true);
+                updateCleanCount();
+            }
+        }
 
         function applyTransform() {
             if (!els.modalImg) return;
@@ -612,6 +787,10 @@
         // --- KEYBOARD SHORTCUTS ---
         function setupKeyboard() {
             document.addEventListener('keydown', (e) => {
+                if (cleanEls.overlay && cleanEls.overlay.style.display !== 'none') {
+                    if (e.key === 'Escape') closeCleaner();
+                    return;
+                }
                 if (els.sendtoOverlay && els.sendtoOverlay.style.display !== 'none') {
                     if (e.key === 'Escape') closeSendTo();
                     return;
@@ -693,6 +872,13 @@
                 listingCache.clear();
                 loadGallery();
             });
+            const btnClean = document.getElementById('btn-clean');
+            if (btnClean) btnClean.addEventListener('click', openCleaner);
+            if (cleanEls.closeBtn) cleanEls.closeBtn.addEventListener('click', closeCleaner);
+            if (cleanEls.overlay) cleanEls.overlay.addEventListener('click', (e) => {
+                if (e.target === cleanEls.overlay) closeCleaner();
+            });
+            if (cleanEls.deleteBtn) cleanEls.deleteBtn.addEventListener('click', deleteSelected);
 
             if (els.sendtoBtn) els.sendtoBtn.addEventListener('click', openSendTo);
             if (els.sendtoClose) els.sendtoClose.addEventListener('click', closeSendTo);

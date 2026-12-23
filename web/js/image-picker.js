@@ -92,6 +92,7 @@ const CSS = `
 
 const ICON = {
     paste: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>',
+    camera: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h1.2a2 2 0 001.4-.6l1.2-1.2a2 2 0 011.4-.6h3.6a2 2 0 011.4.6l1.2 1.2a2 2 0 001.4.6H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>',
     upload: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>',
     folder: '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>',
     x: '<svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>',
@@ -205,6 +206,7 @@ function ensureDom() {
 // ---- sheet option lists ----
 const DEFAULT_OPTIONS = [
     { icon: ICON.paste, title: 'Paste from clipboard', sub: 'Use the image currently on your clipboard', act: 'paste' },
+    { icon: ICON.camera, title: 'Take a photo', sub: 'Open the camera (phones) or file picker', act: 'camera' },
     { icon: ICON.upload, title: 'Upload from device', sub: 'Choose a photo or image file', act: 'upload' },
     { icon: ICON.folder, title: 'Browse input folder', sub: 'Images already uploaded to ComfyUI', act: 'browse-input' },
     { icon: ICON.folder, title: 'Browse output folder', sub: 'Generated images (copied to input when picked)', act: 'browse-output' },
@@ -252,6 +254,7 @@ function wireStaticEvents() {
         const def = currentOptions.find((o) => o.act === act);
         if (def && typeof def.run === 'function') { def.run(); return; }
         if (act === 'paste') doPaste();
+        else if (act === 'camera') doCameraClick();
         else if (act === 'upload') doUploadClick();
         else if (act === 'browse-input') openBrowse('input');
         else if (act === 'browse-output') openBrowse('output');
@@ -353,6 +356,20 @@ async function doPaste() {
 }
 
 // ---- upload ----
+// Camera capture: the `capture` attribute makes phones open the camera
+// directly; desktops ignore it and fall back to a normal file picker.
+function doCameraClick() {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/*';
+    inp.setAttribute('capture', 'environment');
+    inp.onchange = () => {
+        const f = inp.files && inp.files[0];
+        if (f) uploadBlob(f, f.name || ('camera-' + Date.now() + '.jpg'), 'camera');
+    };
+    inp.click();
+}
+
 function doUploadClick() {
     const inp = document.createElement('input');
     inp.type = 'file';

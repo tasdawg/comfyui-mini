@@ -50,7 +50,7 @@ let currentPromptId = null;
 // --- batch / peek / looks-presets / notifications state ---
 // Batch reel: run the loaded workflow once per picked image via plain /prompt
 // (no library mutation, no diff persist), collecting results in a strip.
-let batchState = null;          // {active, cancel, images, idx, results}
+let batchState = null;          // {active, cancel, passes:[{label,prompt}], idx, results, title}
 // runOutputs[nodeId] = [{filename, subfolder, type, peek}] — last-run + peek thumbs
 let runOutputs = {};
 let peekPrompts = {};           // nodeId -> prompt_id of a running peek (one at a time)
@@ -62,6 +62,9 @@ const PEEK_ID = '900001';       // throwaway PreviewImage node id for peeks
 let previewCard = null;   // the main preview card at the top of #main-scroll
 let lastResultImage = null; // {filename, subfolder, type} of the most recent generated image
 let referenceNodeId = null; // id of the LoadImage node currently acting as a generated-image reference
+let modalMeta = null;      // {filename, subfolder, type} of the image in the fullscreen modal (provenance)
+let hadActiveRun = false;  // something we started is in flight — gates the done-haptic
+let etaState = null;       // {lastValue, lastTime, ema} — sampling-step timing for the ETA readout
 
 // --- Terminal Console State ---
 const terminalMaxLines = 300;
@@ -799,6 +802,12 @@ async function init() {
         if (reel) reel.classList.add('hidden');
     };
 
+    // --- SWEEP + QUEUE MANAGER controls ---
+    const sweepBtnEl = document.getElementById('sweep-btn');
+    if (sweepBtnEl) sweepBtnEl.onclick = openSweepPanel;
+    const queueBtnEl = document.getElementById('queue-btn');
+    if (queueBtnEl) queueBtnEl.onclick = () => toggleQueuePanel(!queuePanelOpen);
+
     // --- DONE PING + PWA ---
     setupNotifyButton();
     registerServiceWorker();
@@ -942,9 +951,14 @@ function openRunImageSheet(nodeId, inputKey) {
 
 // --- MODAL HELPERS (EXPORTED) ---
 
-export function openModal(src) {
+export function openModal(src, meta) {
     if(!els.modal || !els.modalImg) return;
     els.modalImg.src = src;
+    // meta = {filename, subfolder, type} when known — enables the
+    // "How was this made" provenance pill on the modal.
+    modalMeta = meta || null;
+    const pb = document.getElementById('prov-btn');
+    if (pb) pb.classList.toggle('hidden', !modalMeta);
     els.modal.classList.remove('hidden');
     setTimeout(() => els.modal.classList.remove('opacity-0'), 10);
 }
@@ -967,9 +981,11 @@ function setupMainPageModal() {
     
     els.result.onclick = () => {
         if (!els.result.src.endsWith('html') && !els.result.classList.contains('opacity-50')) {
-            openModal(els.result.src);
+            openModal(els.result.src, lastResultImage);
         }
     };
+    const provBtn = document.getElementById('prov-btn');
+    if (provBtn) provBtn.onclick = () => { if (modalMeta) showProvenance(modalMeta); };
 }
 
 function setupCompareOverlay() {
@@ -1374,6 +1390,11 @@ async function handleMsg(msg) {
     // DEBUG: Log everything else
     console.log("[WS DEBUG]", msg.type, msg.data);
 
+    // Queue badge: every status frame carries the remaining-job count.
+    if (msg.type === 'status' && msg.data && msg.data.status && msg.data.status.exec_info) {
+        setQueueBadge(msg.data.status.exec_info.queue_remaining || 0);
+    }
+
     if (msg.type === 'status' && msg.data.status.exec_info.queue_remaining === 0) {
         // EXECUTION FINISHED
         logTerminal("Execution finished", "success");
@@ -1383,6 +1404,10 @@ async function handleMsg(msg) {
         clearPreview();
         refreshCompareButton();
         hideRunPill();
+        etaState = null;
+        // Phone-native feedback: a short buzz when OUR job lands (no buzz on
+        // idle status frames). Best-effort — desktop browsers just no-op.
+        if (hadActiveRun) { hadActiveRun = false; haptic([70, 50, 70]); }
         // Batch/peek loops sleep on the queue draining — wake them.
         const waiters = completionWaiters;
         completionWaiters = [];
@@ -1400,6 +1425,7 @@ async function handleMsg(msg) {
         const pct = Math.round((msg.data.value/msg.data.max)*100);
         if(els.progress) els.progress.innerText = `${pct}%`;
         updateRunPill(pct);
+        trackProgressEta(msg.data);
         logTerminal(`Progress: ${pct}%`, "progress");
 
     } else if (msg.type === 'executed') {
@@ -2572,13 +2598,25 @@ async function run() {
         });
 
         if (!res.ok) {
+            let errData = null;
+            try { errData = await res.json(); } catch (_) { /* non-JSON body */ }
+            // Validation failures come back structured ({error, node_errors})
+            // — spotlight them instead of a raw alert so you can see WHICH
+            // node/field is bad and jump straight to it.
+            if (res.status === 400 && errData && (errData.node_errors || errData.error)) {
+                if(els.genBtn) els.genBtn.classList.remove('hidden');
+                if(els.stopBtn) els.stopBtn.classList.add('hidden');
+                if(els.loading) els.loading.classList.add('hidden');
+                hideRunPill();
+                openSpotlight(errData);
+                return;
+            }
             let detail = `Server Error ${res.status}`;
-            try {
-                const errData = await res.json();
+            if (errData) {
                 const err = errData.error;
                 if (typeof err === 'string' && err) detail = err;
                 else if (err && typeof err === 'object' && err.message) detail = err.message;
-            } catch (_) { /* non-JSON body, keep status text */ }
+            }
             throw new Error(detail);
         }
 
@@ -2588,6 +2626,8 @@ async function run() {
 
         // --- CAPTURE THE ID HERE ---
         currentPromptId = data.prompt_id;
+        hadActiveRun = true;
+        etaState = null;
 
         // The server persisted these edits, so they are now the new baseline.
         baselineWorkflow = JSON.parse(JSON.stringify(loadedWorkflow));
@@ -2792,9 +2832,12 @@ function showRunPill(label) {
     const l = document.getElementById('run-pill-label');
     const bar = document.getElementById('run-pill-bar');
     const pct = document.getElementById('run-pill-pct');
+    const eta = document.getElementById('run-pill-eta');
     if (l) l.textContent = label || 'Running';
     if (bar) bar.style.width = '0%';
     if (pct) pct.textContent = '0%';
+    if (eta) { eta.textContent = ''; eta.classList.add('hidden'); }
+    etaState = null;
     p.classList.remove('hidden');
 }
 function updateRunPill(pctNum) {
@@ -2966,17 +3009,9 @@ async function peekNode(nodeId, outIdx) {
     }
     prompt[PEEK_ID] = { class_type: 'PreviewImage', inputs: { images: [nodeId, outIdx] } };
     try {
-        const res = await fetch('/prompt', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ prompt, client_id: clientId, extra_data: { preview_method: 'auto' } })
-        });
-        if (!res.ok) {
-            const err = await res.json().catch(() => ({}));
-            throw new Error((err.error && (err.error.message || err.error.node_id)) || ('HTTP ' + res.status));
-        }
-        const data = await res.json();
-        peekPrompts[nodeId] = data.prompt_id;
+        const pid = await queuePromptObj(prompt, 'peek');
+        peekPrompts[nodeId] = pid;
+        hadActiveRun = true;
         showRunPill('Peeking');
         logTerminal(`Peek queued on node ${nodeId}`, 'info');
     } catch (e) {
@@ -3037,7 +3072,7 @@ function attachRunThumbs(card, nodeId) {
         a.src = viewUrl(im);
         a.alt = im.filename;
         a.title = (im.peek ? 'Peek · ' : 'Last run · ') + im.filename;
-        a.onclick = () => { openModal(viewUrl(im)); };
+        a.onclick = () => { openModal(viewUrl(im), im); };
         strip.appendChild(a);
     }
 }
@@ -3084,40 +3119,70 @@ function showToast(msg, kind) {
     clearTimeout(t.__timer);
     t.__timer = setTimeout(() => { t.className = t.className.replace('mini-toast-show', '').trim(); }, 4500);
 }
-async function runBatch(list) {
-    const images = [];
-    for (const it of list) {
-        try { images.push(await bridgePick(it)); }
-        catch (e) {
-            logTerminal(`Could not stage ${it.filename}: ${e.message}`, 'error');
-            showToast(`Could not stage ${it.filename}: ${e.message}`, 'error');
+// --- Shared pass engine: batch reel (one pass per image) and parameter
+// sweep (one pass per value combination) both build full prompts from the
+// loaded workflow, queue them via /prompt (stamped mini_source so the queue
+// manager can label them), wait on /history, and collect results in the reel. ---
+function buildWorkflowPrompt(opts) {
+    opts = opts || {};
+    const prompt = {};
+    for (const [id, node] of Object.entries(loadedWorkflow)) {
+        if (!node || !node.class_type) continue;
+        const inputs = stripInputs(node);
+        if (opts.image && (node.class_type === 'LoadImage' || node.class_type === 'LoadImageMask') && inputs.image !== undefined) {
+            inputs.image = opts.image;
         }
+        if (opts.overrides && opts.overrides[id]) Object.assign(inputs, opts.overrides[id]);
+        // Fresh seed per pass so repeated images don't produce identical noise.
+        // Sweeps skip this: a sweep compares PARAMETERS, so the seed stays put.
+        if (opts.randomizeSeed && (node.class_type === 'KSampler' || node.class_type === 'KSamplerAdvanced') && typeof inputs.seed === 'number') {
+            inputs.seed = Math.floor(Math.random() * 2147483647);
+        }
+        prompt[id] = { class_type: node.class_type, inputs };
     }
-    if (!images.length) {
-        logTerminal('Batch: no images selected', 'warn');
-        showToast('Batch: no images could be staged', 'error');
-        return;
+    return prompt;
+}
+async function queuePromptObj(promptObj, source) {
+    const res = await fetch('/prompt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: promptObj, client_id: clientId, extra_data: { preview_method: 'auto', mini_source: source || 'run' } })
+    });
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error((err.error && (err.error.message || err.error.node_id)) || ('HTTP ' + res.status));
     }
-    showToast(`Batching ${images.length} image(s)…`);
-    batchState = { active: true, cancel: false, images, idx: 0, results: [] };
+    const data = await res.json();
+    return data.prompt_id;
+}
+async function executePasses(passes, title) {
+    if (batchState && batchState.active) { logTerminal('A batch is already running', 'warn'); return; }
+    batchState = { active: true, cancel: false, passes, idx: 0, results: [], title };
     const reel = document.getElementById('batch-reel');
     if (reel) reel.classList.remove('hidden');
+    const titleEl = document.getElementById('batch-reel-title');
+    if (titleEl) titleEl.textContent = title + ' reel';
     renderBatchReel();
-    logTerminal(`Batch started: ${images.length} image(s)`, 'info');
+    logTerminal(`${title} started: ${passes.length} pass(es)`, 'info');
+    // The reel owns feedback while it runs — one buzz at the END, not per pass
+    // (each pass draining the queue would otherwise fire the done-haptic).
+    hadActiveRun = false;
 
-    for (let i = 0; i < images.length; i++) {
+    for (let i = 0; i < passes.length; i++) {
         if (batchState.cancel) break;
         batchState.idx = i;
-        showRunPill(`Batch ${i + 1}/${images.length}`);
+        showRunPill(`${title} ${i + 1}/${passes.length}`);
         renderBatchReel();
-        const pid = await queueBatchPass(images[i]);
+        let pid = null;
+        try { pid = await queuePromptObj(passes[i].prompt, title.toLowerCase()); }
+        catch (e) { logTerminal(`${title} pass failed to queue: ` + e.message, 'error'); }
         if (!pid) {
-            batchState.results.push({ image: images[i], error: 'could not queue' });
+            batchState.results.push({ label: passes[i].label, error: 'could not queue' });
             renderBatchReel();
             continue;
         }
         const entry = await waitHistory(pid, 15 * 60 * 1000);
-        const rec = { image: images[i], error: null, filename: null, headline: null, images: [] };
+        const rec = { label: passes[i].label, error: null, filename: null, headline: null, images: [] };
         if (!entry) {
             rec.error = 'timed out';
         } else {
@@ -3152,38 +3217,31 @@ async function runBatch(list) {
     const wasCancelled = batchState.cancel;
     batchState.active = false;
     hideRunPill();
-    logTerminal(wasCancelled ? 'Batch cancelled' : `Batch finished: ${batchState.results.length} result(s)`, wasCancelled ? 'warn' : 'success');
-    showToast(wasCancelled ? 'Batch cancelled' : `Batch finished: ${batchState.results.length} result(s)`);
-    notifyDone(`Batch of ${images.length} image(s) finished`);
+    logTerminal(wasCancelled ? `${title} cancelled` : `${title} finished: ${batchState.results.length} result(s)`, wasCancelled ? 'warn' : 'success');
+    showToast(wasCancelled ? `${title} cancelled` : `${title} finished: ${batchState.results.length} result(s)`);
+    notifyDone(`${title} of ${passes.length} pass(es) finished`);
+    if (!wasCancelled) haptic([70, 50, 70, 50, 140]);
 }
-function queueBatchPass(filename) {
-    const prompt = {};
-    for (const [id, node] of Object.entries(loadedWorkflow)) {
-        if (!node || !node.class_type) continue;
-        const inputs = stripInputs(node);
-        if ((node.class_type === 'LoadImage' || node.class_type === 'LoadImageMask') && inputs.image !== undefined) {
-            inputs.image = filename;
+async function runBatch(list) {
+    const images = [];
+    for (const it of list) {
+        try { images.push(await bridgePick(it)); }
+        catch (e) {
+            logTerminal(`Could not stage ${it.filename}: ${e.message}`, 'error');
+            showToast(`Could not stage ${it.filename}: ${e.message}`, 'error');
         }
-        // Fresh seed per pass so repeated images don't produce identical noise.
-        if ((node.class_type === 'KSampler' || node.class_type === 'KSamplerAdvanced') && typeof inputs.seed === 'number') {
-            inputs.seed = Math.floor(Math.random() * 2147483647);
-        }
-        prompt[id] = { class_type: node.class_type, inputs };
     }
-    return fetch('/prompt', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, client_id: clientId, extra_data: { preview_method: 'auto' } })
-    }).then(async (res) => {
-        if (!res.ok) {
-            const err = await res.json().catch(() => ({}));
-            throw new Error((err.error && (err.error.message || err.error.node_id)) || ('HTTP ' + res.status));
-        }
-        return res.json();
-    }).then((data) => data.prompt_id).catch((e) => {
-        logTerminal('Batch pass failed to queue: ' + e.message, 'error');
-        return null;
-    });
+    if (!images.length) {
+        logTerminal('Batch: no images selected', 'warn');
+        showToast('Batch: no images could be staged', 'error');
+        return;
+    }
+    showToast(`Batching ${images.length} image(s)…`);
+    const passes = images.map((img) => ({
+        label: img,
+        prompt: buildWorkflowPrompt({ image: img, randomizeSeed: true }),
+    }));
+    await executePasses(passes, 'Batch');
 }
 // Poll /history/{pid} until the entry shows up (works even if the WS dropped).
 function waitHistory(pid, timeoutMs) {
@@ -3215,7 +3273,7 @@ function renderBatchReel() {
     const strip = document.getElementById('batch-reel-strip');
     const prog = document.getElementById('batch-reel-progress');
     if (!strip || !batchState) return;
-    const total = batchState.images.length;
+    const total = batchState.passes.length;
     if (prog) prog.textContent = `${Math.min(batchState.idx + (batchState.active ? 1 : 0), total)}/${total}`;
     strip.innerHTML = '';
     batchState.results.forEach((rec, i) => {
@@ -3223,18 +3281,18 @@ function renderBatchReel() {
         card.className = 'batch-card' + (rec.error ? ' batch-err' : '') + (rec.kept ? ' batch-kept' : '');
         if (rec.error) {
             card.innerHTML = `<div class="batch-card-img batch-card-none">✕</div>`
-                + `<div class="batch-card-name" title="${esc(rec.image)}">${esc(rec.image)}</div>`
+                + `<div class="batch-card-name" title="${esc(rec.label)}">${esc(rec.label)}</div>`
                 + `<div class="batch-card-err-msg">${esc(String(rec.error).slice(0, 80))}</div>`;
         } else {
             const src = rec.headline ? viewUrl(rec.headline) : '';
             card.innerHTML = `<div class="batch-card-imgwrap"><img class="batch-card-img" loading="lazy" src="${src}" alt="">`
                 + `<span class="batch-card-zoom" aria-hidden="true"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v6m3-3H7"></path></svg></span></div>`
-                + `<div class="batch-card-name" title="${esc(rec.image)}">${esc(rec.image)}</div>`;
+                + `<div class="batch-card-name" title="${esc(rec.label)}">${esc(rec.label)}</div>`;
             // Tap the thumbnail to pop the full-size image up for a closer look
             // before deciding keep/discard. (The modal sits above the reel.)
             const imgWrap = card.querySelector('.batch-card-imgwrap');
             imgWrap.title = 'View full size';
-            imgWrap.onclick = () => { if (rec.headline) openModal(viewUrl(rec.headline)); };
+            imgWrap.onclick = () => { if (rec.headline) openModal(viewUrl(rec.headline), rec.headline); };
             const btns = document.createElement('div');
             btns.className = 'batch-card-btns';
             const keep = document.createElement('button');
@@ -3262,6 +3320,487 @@ function renderBatchReel() {
         strip.appendChild(card);
     });
 }
+
+// ============================================================================
+// PROVENANCE / QUEUE MANAGER / PARAMETER SWEEP / VALIDATION SPOTLIGHT /
+// PHONE FEEDBACK (ETA + haptics) — shared feature block
+// ============================================================================
+
+// --- phone-native feedback: best-effort vibration on completion ---
+function haptic(pattern) {
+    try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* desktop no-ops */ }
+}
+
+// --- ETA readout: sample the pace of sampling-step progress frames and
+// project the remaining time onto the run pill. Resets per prompt. ---
+function trackProgressEta(data) {
+    const el = document.getElementById('run-pill-eta');
+    if (!el) return;
+    const v = Number(data && data.value), mx = Number(data && data.max);
+    if (!isFinite(v) || !isFinite(mx) || mx <= 0) return;
+    const now = Date.now();
+    if (!etaState || v <= etaState.lastValue) {
+        etaState = { lastValue: v, lastTime: now, ema: 0 };
+    } else {
+        const stepMs = now - etaState.lastTime;
+        etaState.ema = etaState.ema ? etaState.ema * 0.5 + stepMs * 0.5 : stepMs;
+        etaState.lastValue = v;
+        etaState.lastTime = now;
+    }
+    const etaMs = Math.max(0, mx - v) * etaState.ema;
+    if (etaMs > 1500) { el.textContent = '~' + fmtEta(etaMs); el.classList.remove('hidden'); }
+    else { el.textContent = ''; el.classList.add('hidden'); }
+}
+function fmtEta(ms) {
+    const s = Math.max(1, Math.round(ms / 1000));
+    if (s < 60) return s + 's';
+    return Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+}
+
+// --- PROVENANCE: "How was this made?" — the PNG's embedded ComfyUI prompt +
+// workflow chunks, summarised server-side into a compact node recipe. ---
+let provDom = null;
+function ensureProvDom() {
+    if (provDom) return provDom;
+    const scrim = document.createElement('div');
+    scrim.className = 'mini-scrim hidden';
+    scrim.style.zIndex = '150';   // above the fullscreen image modal (100)
+    scrim.setAttribute('role', 'presentation');
+    scrim.innerHTML = '<div class="mini-sheet" role="dialog" aria-modal="true" aria-label="Image provenance">'
+        + '<div class="mini-head"><span class="mini-title" id="prov-title">How was this made</span>'
+        + '<button class="mini-x" id="prov-x" type="button" title="Close" aria-label="Close">✕</button></div>'
+        + '<div class="mini-body" id="prov-body"></div></div>';
+    document.body.appendChild(scrim);
+    scrim.addEventListener('click', (e) => { if (e.target === scrim) closeProvenance(); });
+    scrim.querySelector('#prov-x').onclick = closeProvenance;
+    provDom = scrim;
+    return scrim;
+}
+function closeProvenance() { if (provDom) provDom.classList.add('hidden'); }
+// Order nodes so sources come before the nodes that consume them (Kahn);
+// anything left over (cycles) keeps its original order.
+function topoNodes(nodes, links) {
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const deps = new Map(nodes.map((n) => [n.id, []]));
+    for (const l of links || []) {
+        if (deps.has(l.to) && byId.has(l.from)) deps.get(l.to).push(l.from);
+    }
+    const out = []; const seen = new Set();
+    const remaining = new Set(nodes.map((n) => n.id));
+    while (remaining.size) {
+        let progressed = false;
+        for (const id of [...remaining]) {
+            if (deps.get(id).every((d) => seen.has(d))) {
+                out.push(byId.get(id)); seen.add(id); remaining.delete(id); progressed = true;
+            }
+        }
+        if (!progressed) { for (const id of remaining) out.push(byId.get(id)); break; }
+    }
+    return out;
+}
+async function showProvenance(meta) {
+    const scrim = ensureProvDom();
+    const body = scrim.querySelector('#prov-body');
+    scrim.querySelector('#prov-title').textContent = meta.filename || 'Provenance';
+    scrim.classList.remove('hidden');
+    body.innerHTML = '<div class="mini-empty">Reading image metadata…</div>';
+    try {
+        const q = new URLSearchParams({ filename: meta.filename || '', path: meta.subfolder || '', type: meta.type || 'output' });
+        const res = await fetch('/mini/provenance?' + q.toString());
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        if (!data.has_meta) {
+            body.innerHTML = '<div class="mini-empty">This image carries no ComfyUI metadata.<br>It wasn\'t produced by a run this server can see.</div>';
+            return;
+        }
+        const nodes = topoNodes(data.nodes || [], data.links || []);
+        let html = '';
+        for (const n of nodes) {
+            html += '<div class="pv-node"><div class="pv-title">#' + esc(n.id) + ' · ' + esc(n.title || '') + '</div>'
+                + '<div class="pv-ct">' + esc(n.class_type || '') + '</div>';
+            if (n.values && n.values.length) html += '<div class="pv-vals">' + esc(n.values.join('\n')) + '</div>';
+            html += '</div>';
+        }
+        if (data.links && data.links.length) {
+            html += '<div class="mini-sec">Wiring</div>';
+            const byId = new Map((data.nodes || []).map((n) => [n.id, n.title || n.class_type]));
+            for (const l of data.links) {
+                html += '<div class="pv-link">' + esc(byId.get(l.from) || ('#' + l.from)) + ' → '
+                    + esc(byId.get(l.to) || ('#' + l.to)) + ' <span class="pv-ct">(' + esc(l.input) + ')</span></div>';
+            }
+        }
+        body.innerHTML = html;
+    } catch (e) {
+        body.innerHTML = '<div class="mini-empty">Could not read provenance: ' + esc(e.message) + '</div>';
+    }
+}
+
+// --- QUEUE MANAGER: what's running / pending, with remove + interrupt. ---
+let queuePanelOpen = false;
+let queueTimer = null;
+let queueDom = null;
+function ensureQueueDom() {
+    if (queueDom) return queueDom;
+    const scrim = document.createElement('div');
+    scrim.className = 'mini-scrim hidden';
+    scrim.setAttribute('role', 'presentation');
+    scrim.innerHTML = '<div class="mini-sheet" role="dialog" aria-modal="true" aria-label="Queue manager">'
+        + '<div class="mini-head"><span class="mini-title">Queue</span>'
+        + '<button class="mini-x" id="queue-x" type="button" title="Close" aria-label="Close">✕</button></div>'
+        + '<div class="mini-body"></div>'
+        + '<div class="mini-foot">'
+        + '<button class="mini-btn danger" id="queue-interrupt" type="button">Interrupt current</button>'
+        + '<button class="mini-btn danger" id="queue-clear" type="button">Clear pending</button>'
+        + '</div></div>';
+    document.body.appendChild(scrim);
+    scrim.addEventListener('click', (e) => { if (e.target === scrim) toggleQueuePanel(false); });
+    scrim.querySelector('#queue-x').onclick = () => toggleQueuePanel(false);
+    scrim.querySelector('#queue-interrupt').onclick = async () => {
+        try { await fetch('/interrupt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); } catch (e) { /* ignore */ }
+        refreshQueueView();
+    };
+    scrim.querySelector('#queue-clear').onclick = async () => {
+        try { await fetch('/queue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clear: true }) }); } catch (e) { /* ignore */ }
+        refreshQueueView();
+    };
+    queueDom = scrim;
+    return scrim;
+}
+function setQueueBadge(n) {
+    const b = document.getElementById('queue-badge');
+    if (!b) return;
+    b.textContent = n > 99 ? '99+' : String(n);
+    b.classList.toggle('hidden', !n);
+}
+function timeAgoStr(ms) {
+    const s = Math.max(0, Math.round(ms / 1000));
+    if (s < 60) return s + 's ago';
+    const m = Math.floor(s / 60);
+    if (m < 60) return m + 'm ago';
+    return Math.floor(m / 60) + 'h ago';
+}
+async function refreshQueueView() {
+    if (!queueDom || queueDom.classList.contains('hidden')) return;
+    const body = queueDom.querySelector('.mini-body');
+    try {
+        const res = await fetch('/mini/queue_view', { headers: { 'Cache-Control': 'no-cache' } });
+        const data = res.ok ? await res.json() : {};
+        if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        const running = data.running || [], pending = data.pending || [];
+        setQueueBadge(running.length + pending.length);
+        body.innerHTML = '';
+        const sec = (t) => { const d = document.createElement('div'); d.className = 'mini-sec'; d.textContent = t; return d; };
+        const empty = (t) => { const d = document.createElement('div'); d.className = 'mini-empty'; d.textContent = t; return d; };
+        body.appendChild(sec('Running'));
+        if (!running.length) body.appendChild(empty('Nothing running'));
+        for (const it of running) body.appendChild(qRow(it, true));
+        body.appendChild(sec('Pending'));
+        if (!pending.length) body.appendChild(empty('Queue is empty'));
+        for (const it of pending) body.appendChild(qRow(it, false));
+        queueDom.querySelector('#queue-interrupt').disabled = !running.length;
+        queueDom.querySelector('#queue-clear').disabled = !pending.length;
+    } catch (e) {
+        body.innerHTML = '<div class="mini-empty">Could not load the queue: ' + esc(e.message) + '</div>';
+    }
+}
+function qRow(it, running) {
+    const row = document.createElement('div');
+    row.className = 'q-row';
+    const classes = it.classes || [];
+    const more = (it.node_count || 0) > classes.length ? ' …' : '';
+    const ago = it.create_time ? timeAgoStr(Date.now() - it.create_time) : '';
+    row.innerHTML = (running ? '<span class="q-run-dot"></span>' : '')
+        + '<span class="q-num">#' + esc(String(it.number != null ? it.number : '')) + '</span>'
+        + (it.source ? '<span class="q-src">' + esc(it.source) + '</span>' : '')
+        + '<div class="q-info"><div class="q-classes">' + esc(classes.join(', ') || '(unknown)') + more + '</div>'
+        + '<div class="q-meta">' + esc(String(it.prompt_id || '').slice(0, 8)) + (ago ? ' · ' + esc(ago) : '') + '</div></div>';
+    if (!running) {
+        const del = document.createElement('button');
+        del.type = 'button'; del.className = 'q-del'; del.textContent = '✕';
+        del.title = 'Remove from queue';
+        del.onclick = async () => {
+            try {
+                await fetch('/queue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ delete: [it.prompt_id] }) });
+            } catch (e) { /* ignore */ }
+            refreshQueueView();
+        };
+        row.appendChild(del);
+    }
+    return row;
+}
+function toggleQueuePanel(open) {
+    const dom = ensureQueueDom();
+    queuePanelOpen = !!open;
+    dom.classList.toggle('hidden', !queuePanelOpen);
+    clearInterval(queueTimer);
+    queueTimer = null;
+    if (queuePanelOpen) {
+        refreshQueueView();
+        queueTimer = setInterval(refreshQueueView, 2500);
+    }
+}
+
+// --- PARAMETER SWEEP: pick up to three widget values, queue one pass per
+// combination through the same reel the batch uses. Seeds stay put so the
+// comparison isolates the swept parameters. ---
+let sweepDom = null;
+let sweepSlots = [{ candIndex: -1, text: '' }, { candIndex: -1, text: '' }, { candIndex: -1, text: '' }];
+function sweepCandidates() {
+    const out = [];
+    for (const [id, node] of Object.entries(loadedWorkflow)) {
+        if (!node || !node.class_type || id.startsWith('_')) continue;
+        if (node.class_type === 'MiniGroup' || node.class_type === 'Note' || node.class_type === 'AppInfo') continue;
+        const title = (node._meta && node._meta.title) || node.class_type;
+        for (const [k, v] of Object.entries(node.inputs || {})) {
+            if (k.startsWith('_')) continue;
+            // skip link inputs ([sourceId, slot]) and non-scalars
+            if (Array.isArray(v)) continue;
+            if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+                out.push({ nodeId: id, key: k, label: title + ' · ' + k, value: v });
+            }
+        }
+    }
+    return out;
+}
+function fmtVal(v) {
+    if (typeof v === 'boolean') return v ? 'true' : 'false';
+    const s = String(v);
+    return s.length > 28 ? s.slice(0, 25) + '…' : s;
+}
+// "20, 30" -> [20,30]; "8-24-4" -> [8,12,16,20,24]; anything else stays literal.
+function parseSweepValues(text, sample) {
+    const numeric = typeof sample === 'number';
+    const parts = String(text || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const out = [];
+    for (const p of parts) {
+        const m = numeric ? p.match(/^(-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)\s*(?:-\s*(\d+(?:\.\d+)?))?$/) : null;
+        if (m) {
+            const a = parseFloat(m[1]), b = parseFloat(m[2]);
+            let step = m[3] !== undefined ? parseFloat(m[3]) : (Number.isInteger(a) && Number.isInteger(b) ? 1 : 0.1);
+            if (step <= 0 || a > b) { out.push(numeric ? parseFloat(p) : p); continue; }
+            const dec = (String(a).includes('.') || String(b).includes('.') || String(step).includes('.')) ? 4 : 0;
+            for (let v = a; v <= b + 1e-9 && out.length < 32; v += step) out.push(dec ? Number(v.toFixed(dec)) : Math.round(v));
+        } else if (numeric && /^-?\d+(\.\d+)?$/.test(p)) {
+            out.push(parseFloat(p));
+        } else {
+            out.push(p);
+        }
+    }
+    return out.slice(0, 32);
+}
+function buildSweepCombos(slots) {
+    let combos = [{ overrides: {}, label: '' }];
+    for (const s of slots) {
+        const next = [];
+        for (const c of combos) {
+            for (const v of s.values) {
+                const ov = Object.assign({}, c.overrides);
+                ov[s.cand.nodeId] = Object.assign({}, ov[s.cand.nodeId] || {}, { [s.cand.key]: v });
+                const lbl = c.label ? c.label + ' · ' + s.cand.key + '=' + fmtVal(v) : s.cand.key + '=' + fmtVal(v);
+                next.push({ overrides: ov, label: lbl });
+                if (next.length > 64) break;
+            }
+            if (next.length > 64) break;
+        }
+        combos = next;
+    }
+    return combos;
+}
+function currentCombos() {
+    const cands = sweepCandidates();
+    const slots = [];
+    for (const s of sweepSlots) {
+        if (s.candIndex < 0 || !cands[s.candIndex]) continue;
+        const c = cands[s.candIndex];
+        const values = parseSweepValues(s.text, c.value);
+        if (values.length) slots.push({ cand: c, values });
+    }
+    if (!slots.length) return [];
+    const product = slots.reduce((acc, s) => acc * s.values.length, 1);
+    if (product > 500) return null;   // too big to even build — flag it
+    return buildSweepCombos(slots).slice(0, 64);
+}
+function ensureSweepDom() {
+    if (sweepDom) return sweepDom;
+    const scrim = document.createElement('div');
+    scrim.className = 'mini-scrim hidden';
+    scrim.setAttribute('role', 'presentation');
+    scrim.innerHTML = '<div class="mini-sheet" role="dialog" aria-modal="true" aria-label="Parameter sweep">'
+        + '<div class="mini-head"><span class="mini-title">Parameter sweep</span>'
+        + '<button class="mini-x" id="sweep-x" type="button" title="Close" aria-label="Close">✕</button></div>'
+        + '<div class="mini-body" id="sweep-body"></div>'
+        + '<div class="sw-count" id="sweep-count"></div>'
+        + '<div class="mini-foot">'
+        + '<button class="mini-btn" id="sweep-reset" type="button">Reset</button>'
+        + '<button class="mini-btn primary" id="sweep-go" type="button" disabled>Queue sweep</button>'
+        + '</div></div>';
+    document.body.appendChild(scrim);
+    scrim.addEventListener('click', (e) => { if (e.target === scrim) closeSweepPanel(); });
+    scrim.querySelector('#sweep-x').onclick = closeSweepPanel;
+    scrim.querySelector('#sweep-reset').onclick = () => openSweepPanel();
+    scrim.querySelector('#sweep-go').onclick = runSweepFromPanel;
+    sweepDom = scrim;
+    return scrim;
+}
+function closeSweepPanel() { if (sweepDom) sweepDom.classList.add('hidden'); }
+function openSweepPanel() {
+    const cands = sweepCandidates();
+    if (!cands.length) { showToast('No swappable widget values found in this workflow', 'error'); return; }
+    // Convenience: slot 1 starts on the first candidate with its current value.
+    sweepSlots = [
+        { candIndex: 0, text: String(cands[0].value) },
+        { candIndex: -1, text: '' },
+        { candIndex: -1, text: '' },
+    ];
+    const scrim = ensureSweepDom();
+    const body = scrim.querySelector('#sweep-body');
+    body.innerHTML = '';
+    sweepSlots.forEach((slot, i) => {
+        const row = document.createElement('div');
+        row.className = 'sw-row';
+        const sel = document.createElement('select');
+        sel.setAttribute('aria-label', 'Sweep slot ' + (i + 1) + ' widget');
+        let opts = '<option value="-1">— slot ' + (i + 1) + ': off —</option>';
+        cands.forEach((c, ci) => {
+            opts += '<option value="' + ci + '"' + (ci === slot.candIndex ? ' selected' : '') + '>' + esc(c.label) + ' (now: ' + esc(fmtVal(c.value)) + ')</option>';
+        });
+        sel.innerHTML = opts;
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.placeholder = 'Values: 20, 30, 40   or a range: 8-24-4';
+        inp.value = slot.text;
+        inp.disabled = slot.candIndex < 0;
+        const hint = document.createElement('div');
+        hint.className = 'sw-hint';
+        hint.textContent = 'Comma-separated values, or start-end-step like 8-24-4. Numbers keep their type; seeds stay fixed.';
+        sel.onchange = () => {
+            slot.candIndex = parseInt(sel.value, 10);
+            const c = cands[slot.candIndex];
+            slot.text = c ? String(c.value) : '';
+            inp.value = slot.text;
+            inp.disabled = slot.candIndex < 0;
+            renderSweepCount();
+        };
+        inp.oninput = () => { slot.text = inp.value; renderSweepCount(); };
+        row.append(sel, inp, hint);
+        body.appendChild(row);
+    });
+    scrim.classList.remove('hidden');
+    renderSweepCount();
+}
+function renderSweepCount() {
+    const scrim = ensureSweepDom();
+    const countEl = scrim.querySelector('#sweep-count');
+    const go = scrim.querySelector('#sweep-go');
+    if (!countEl || !go) return;
+    const combos = currentCombos();
+    if (combos === null) {
+        countEl.textContent = 'Too many combinations (max 64) — narrow the ranges.';
+        countEl.classList.add('sw-warn');
+        go.disabled = true;
+    } else if (!combos.length) {
+        countEl.textContent = 'Pick a widget and enter its values';
+        countEl.classList.remove('sw-warn');
+        go.disabled = true;
+    } else {
+        countEl.textContent = combos.length + ' pass(es) will run';
+        countEl.classList.remove('sw-warn');
+        go.disabled = false;
+    }
+}
+async function runSweepFromPanel() {
+    const combos = currentCombos();
+    if (!combos || !combos.length) return;
+    closeSweepPanel();
+    const passes = combos.map((c) => ({ label: c.label, prompt: buildWorkflowPrompt({ overrides: c.overrides, randomizeSeed: false }) }));
+    showToast('Sweeping ' + passes.length + ' combination(s)…');
+    await executePasses(passes, 'Sweep');
+}
+
+// --- VALIDATION SPOTLIGHT: when /mini/run rejects the prompt, show WHICH
+// node/field failed and jump + flash the offending card. ---
+let spotDom = null;
+function ensureSpotDom() {
+    if (spotDom) return spotDom;
+    const scrim = document.createElement('div');
+    scrim.className = 'mini-scrim hidden';
+    scrim.setAttribute('role', 'presentation');
+    scrim.innerHTML = '<div class="mini-sheet" role="dialog" aria-modal="true" aria-label="Validation issues">'
+        + '<div class="mini-head"><span class="mini-title" id="spot-title">Run blocked</span>'
+        + '<button class="mini-x" id="spot-x" type="button" title="Close" aria-label="Close">✕</button></div>'
+        + '<div class="mini-body" id="spot-body"></div></div>';
+    document.body.appendChild(scrim);
+    scrim.addEventListener('click', (e) => { if (e.target === scrim) closeSpotlight(); });
+    scrim.querySelector('#spot-x').onclick = closeSpotlight;
+    spotDom = scrim;
+    return scrim;
+}
+function closeSpotlight() { if (spotDom) spotDom.classList.add('hidden'); }
+function openSpotlight(errData) {
+    const scrim = ensureSpotDom();
+    const body = scrim.querySelector('#spot-body');
+    const issues = [];
+    const ne = (errData && errData.node_errors) || {};
+    for (const [nid, info] of Object.entries(ne)) {
+        for (const r of (info && info.errors) || []) {
+            issues.push({ nid: String(nid), classType: (info && info.class_type) || '', msg: r.message || 'Invalid value', details: r.details || '' });
+        }
+    }
+    if (!issues.length && errData && errData.error) {
+        const e = errData.error;
+        const ei = e.extra_info || {};
+        issues.push({ nid: ei.node_id != null ? String(ei.node_id) : '', classType: ei.class_type || '', msg: e.message || 'Validation failed', details: e.details || '' });
+    }
+    scrim.querySelector('#spot-title').textContent = 'Run blocked — ' + issues.length + ' issue' + (issues.length === 1 ? '' : 's');
+    body.innerHTML = '';
+    if (!issues.length) {
+        body.innerHTML = '<div class="mini-empty">The server rejected the prompt, but named no node.</div>';
+    }
+    for (const it of issues) {
+        const row = document.createElement('div');
+        row.className = 'sp-row';
+        const nodeLabel = loadedWorkflow[it.nid] && loadedWorkflow[it.nid]._meta && loadedWorkflow[it.nid]._meta.title
+            ? loadedWorkflow[it.nid]._meta.title
+            : (it.classType || ('Node #' + it.nid));
+        row.innerHTML = '<div class="sp-node">' + (it.nid ? '#' + esc(it.nid) + ' · ' : '') + esc(nodeLabel) + '</div>'
+            + '<div class="sp-msg">' + esc(it.msg) + '</div>'
+            + (it.details ? '<div class="sp-details">' + esc(String(it.details).slice(0, 300)) + '</div>' : '');
+        if (it.nid) {
+            const show = document.createElement('button');
+            show.type = 'button';
+            show.className = 'sp-show';
+            show.textContent = 'Show node';
+            show.onclick = () => spotlightNode(it.nid);
+            row.appendChild(show);
+        }
+        body.appendChild(row);
+    }
+    scrim.classList.remove('hidden');
+}
+function spotlightNode(nid) {
+    closeSpotlight();
+    const sel = '#controls-container .compact-card[data-id="'
+        + (window.CSS && CSS.escape ? CSS.escape(nid) : String(nid).replace(/"/g, '')) + '"]';
+    const card = document.querySelector(sel);
+    if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.classList.remove('spot-flash');
+        void card.offsetWidth;   // restart the animation
+        card.classList.add('spot-flash');
+        setTimeout(() => card.classList.remove('spot-flash'), 1600);
+    } else {
+        showToast('Node #' + nid + ' is not on the board', 'error');
+    }
+}
+
+// Escape closes the topmost new overlay (image-picker handles its own).
+document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (spotDom && !spotDom.classList.contains('hidden')) { closeSpotlight(); return; }
+    if (sweepDom && !sweepDom.classList.contains('hidden')) { closeSweepPanel(); return; }
+    if (queueDom && !queueDom.classList.contains('hidden')) { toggleQueuePanel(false); return; }
+    if (provDom && !provDom.classList.contains('hidden')) { closeProvenance(); return; }
+});
 
 // --- SAFETY CHECK: ONLY RUN INIT ON MAIN PAGE ---
 if (document.getElementById('controls-container')) {
