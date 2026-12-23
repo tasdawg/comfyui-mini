@@ -42,6 +42,7 @@ const CSS = `
 .imgk-opt .imgk-opt-s { display: block; font-size: 9px; color: #71717a; font-weight: 400; margin-top: 1px; }
 .imgk-paste-zone { width: 100%; min-height: 52px; background: #09090b; border: 1px dashed #3f3f46; border-radius: 10px; color: #a1a1aa; font-size: 10px; padding: 8px 10px; resize: none; margin-bottom: 8px; font-family: inherit; }
 .imgk-paste-zone:focus { border-color: #3b82f6; outline: none; }
+.imgk-share-hint { font-size: 10px; color: #71717a; line-height: 1.5; margin: 0 0 8px; }
 
 /* ---- gallery popup ---- */
 .imgk-pop { position: fixed; inset: 0; z-index: 130; background: rgba(0,0,0,.8); backdrop-filter: blur(2px); display: flex; padding: 8px; }
@@ -145,9 +146,15 @@ function ensureDom() {
 
     const pasteZone = el('textarea', 'imgk-paste-zone imgk-hidden');
     pasteZone.setAttribute('aria-label', 'Paste zone — tap here then paste');
-    pasteZone.readOnly = true;
-    pasteZone.value = 'Tap here, then paste (Ctrl+V / long-press → Paste)';
+    // Genuinely editable: Android only delivers paste events to editable,
+    // focused elements — a readonly box silently drops them.
+    pasteZone.rows = 2;
+    pasteZone.placeholder = 'Tap here, then paste (Ctrl+V / long-press → Paste)';
     sheet.appendChild(pasteZone);
+
+    const shareHint = el('div', 'imgk-share-hint imgk-hidden');
+    shareHint.textContent = 'Tip: from any app tap Share → "ComfyUI Mini" to send an image straight into a run.';
+    sheet.appendChild(shareHint);
 
     scrim.appendChild(sheet);
     document.body.appendChild(scrim);
@@ -198,8 +205,15 @@ function ensureDom() {
     lb.append(stage, bar);
     document.body.appendChild(lb);
 
-    dom = { scrim, sheet, status, opts, pasteZone, xBtn, pop, popTitle, crumbs, popX, folders, popBody, foot, popCount, clearBtn, queueBtn, lb, lbImg, lbX, pickBtn, lbName };
+    dom = { scrim, sheet, status, opts, pasteZone, shareHint, xBtn, pop, popTitle, crumbs, popX, folders, popBody, foot, popCount, clearBtn, queueBtn, lb, lbImg, lbX, pickBtn, lbName };
     wireStaticEvents();
+    // The share target only exists once a service worker is registered (i.e.
+    // the page is served from a secure origin) — hint at it only then.
+    if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+        navigator.serviceWorker.getRegistration().then((r) => {
+            if (r && dom.shareHint) dom.shareHint.classList.remove('imgk-hidden');
+        }).catch(() => { /* no SW support — hint stays hidden */ });
+    }
     return dom;
 }
 
@@ -314,11 +328,16 @@ export function openImageSheet(onPick, cfg) {
     if (!pasteListener) {
         pasteListener = (e) => {
             if (dom.scrim.classList.contains('imgk-hidden')) return;
-            const item = [...((e.clipboardData && e.clipboardData.items) || [])].find((i) => i.type && i.type.startsWith('image/'));
-            if (!item) return;
+            const items = [...((e.clipboardData && e.clipboardData.items) || [])];
+            const item = items.find((i) => i.type && i.type.startsWith('image/'));
+            let blob = item ? item.getAsFile() : null;
+            // Some platforms surface pasted images as files rather than items.
+            if (!blob && e.clipboardData && e.clipboardData.files) {
+                blob = [...e.clipboardData.files].find((f) => f.type && f.type.startsWith('image/')) || null;
+            }
+            if (!blob) return;
             e.preventDefault();
-            const blob = item.getAsFile();
-            if (blob) uploadBlob(blob, item.name || 'clipboard.png', 'paste');
+            uploadBlob(blob, (item && item.name) || blob.name || 'clipboard.png', 'paste');
         };
         document.addEventListener('paste', pasteListener);
     }
@@ -334,24 +353,34 @@ function closeSheet() {
 
 // ---- paste ----
 async function doPaste() {
+    // navigator.clipboard only exists in secure contexts (https / localhost).
+    // Over plain http on the LAN there is no clipboard API at all — say so
+    // instead of failing with a confusing "no image on the clipboard".
+    if (!window.isSecureContext || !(navigator.clipboard && navigator.clipboard.read)) {
+        setStatus('Clipboard read needs a secure origin (https:// or localhost). Open the app over its tailscale https address, or use Upload / Camera / Browse below.', true);
+        showPasteFallback();
+        return;
+    }
     setStatus('Reading clipboard…');
     let blob = null;
+    let denied = false;
     try {
-        if (navigator.clipboard && navigator.clipboard.read) {
-            // Some environments never settle the read promise — race it so the
-            // fallback zone always appears in time.
-            const timeout = new Promise((r) => setTimeout(() => r(null), 2500));
-            const items = await Promise.race([navigator.clipboard.read(), timeout]);
-            if (Array.isArray(items)) {
-                for (const item of items) {
-                    const t = (item.types || []).find((ty) => ty.startsWith('image/'));
-                    if (t) { blob = await item.getType(t); break; }
-                }
+        // Some environments never settle the read promise — race it so the
+        // fallback zone always appears in time. The window is long because a
+        // permission prompt on phones needs a human to answer it.
+        const timeout = new Promise((r) => setTimeout(() => r(null), 8000));
+        const items = await Promise.race([navigator.clipboard.read(), timeout]);
+        if (Array.isArray(items)) {
+            for (const item of items) {
+                const t = (item.types || []).find((ty) => ty.startsWith('image/'));
+                if (t) { blob = await item.getType(t); break; }
             }
         }
-    } catch (e) { blob = null; }   // denied / unsupported → fallback below
+    } catch (e) { denied = (e && e.name) === 'NotAllowedError'; blob = null; }
     if (blob) { uploadBlob(blob, 'clipboard.png', 'paste'); return; }
-    setStatus('No image on the clipboard (or access denied). Use the paste zone below: tap it, then Ctrl+V / long-press → Paste.', true);
+    setStatus(denied
+        ? 'Chrome blocked the clipboard read — tap "Paste from clipboard" again and allow the permission prompt.'
+        : 'No image on the clipboard (or access denied). Use the paste zone below: tap it, then Ctrl+V / long-press → Paste.', true);
     showPasteFallback();
 }
 
