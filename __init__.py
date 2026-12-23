@@ -407,9 +407,21 @@ async def save_active_workflow(request):
             meta_name = origin_file.replace('.json', '.meta.json')
             lib_meta = meta.copy()
             if "_mini_origin" in lib_meta: del lib_meta["_mini_origin"]
-            
-            with open(os.path.join(META_DIR, meta_name), 'w', encoding='utf-8') as f:
-                json.dump(lib_meta, f, indent=2)
+
+            # An empty meta carries no titles: never let it wipe a sidecar that
+            # has them. (A ?file= load of a sidecar-less copy silently saves
+            # here at init, and its empty meta would otherwise erase titles.)
+            sidecar_path = os.path.join(META_DIR, meta_name)
+            keep_existing = False
+            if not lib_meta and os.path.exists(sidecar_path):
+                try:
+                    with open(sidecar_path, 'r', encoding='utf-8') as f:
+                        keep_existing = bool(json.load(f))
+                except Exception:
+                    keep_existing = False
+            if not keep_existing:
+                with open(sidecar_path, 'w', encoding='utf-8') as f:
+                    json.dump(lib_meta, f, indent=2)
 
         return web.json_response({"status": "success"})
     except Exception as e: 
