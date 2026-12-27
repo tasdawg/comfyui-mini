@@ -1,0 +1,103 @@
+/**
+ * Central mutable singleton — the source IIFE's closure state (etchstack HTML 1049–1102).
+ *
+ * Differences from source (documented in docs/04-DECISIONS.md):
+ *  - `svg` subtree removed            (D-02, SVG section deferred)
+ *  - `seqCanvases` removed            (D-06, dead field — never read)
+ *  - `workingGray` removed            (D-06/D-07 — was written but never read; the dither
+ *                                       now runs per-layer inside core/layer-grey.js)
+ *
+ * Every module imports this object directly; it is mutated in place, exactly like the source.
+ */
+
+export const state = {
+  srcCanvas: document.createElement('canvas'),
+  procWidth: 480,
+  procHeight: 600,
+  detailCap: 640,
+  gray: null,
+  quantized: null,
+  layerMasks: [],
+  coverage: [],
+  histogram: new Uint32Array(256),
+
+  brightness: 0,
+  contrast: 18,
+  gamma: 1.0,
+  edgeBoost: 0,
+  blur: 0,
+  invert: false,
+  dither: 'threshold',
+  etchMode: 'cumulative',
+  masterOpacity: 0.78,
+  showBase: true,
+  soloIndex: -1,
+
+  splitActive: false,
+  splitX: 0.5,
+
+  /* Tab 1 canvas viewport pan/zoom (mirrors the trace viewport's zoom/panX/panY) */
+  canvasView: { zoom: 1, panX: 0, panY: 0 },
+
+  repaintBetween: [true, true, true],
+  layers: [
+    { id: 1, threshold: 64,  floor: 0,   graded: false, grade: { brightness: 0, contrast: 18, gamma: 1, edge: 0, smooth: 0, invert: false }, color: '#ff2d55', visible: true, opacity: 1.0 },
+    { id: 2, threshold: 128, floor: 64,  graded: false, grade: { brightness: 0, contrast: 18, gamma: 1, edge: 0, smooth: 0, invert: false }, color: '#00a8ff', visible: true, opacity: 1.0 },
+    { id: 3, threshold: 192, floor: 128, graded: false, grade: { brightness: 0, contrast: 18, gamma: 1, edge: 0, smooth: 0, invert: false }, color: '#22c55e', visible: true, opacity: 1.0 },
+    { id: 4, threshold: 255, floor: 192, graded: false, grade: { brightness: 0, contrast: 18, gamma: 1, edge: 0, smooth: 0, invert: false }, color: '#f59e0b', visible: true, opacity: 1.0 }
+  ],
+
+  /* Trace-bitmap tab state (D-12). `markup`/`dxf` are built on demand by
+     trace/build-svg.js; stats feed the viewport status line. */
+  trace: {
+    engine: 'builtin', // 'builtin' (marching squares) | 'potrace' (esm-potrace-wasm, D-14)
+    detail: 1.0,
+    smooth: 1,
+    minArea: 18,
+    preserveHoles: true,
+    curve: true,
+    fillMode: 'filled',
+    stroke: 1.0,
+    crosshairs: true,
+    border: true,
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    markup: '',
+    dxf: '',
+    stats: { paths: 0, points: 0 }
+  },
+
+  /* Depth panel state (D-18). `raw` is the model's affine-invariant inverse
+     depth (Float32Array, bigger = nearer); every display and export is
+     developed from it on the fly (develop/develop.js), so the develop
+     controls never re-infer. Fully isolated from the etch pipeline. */
+  depth: {
+    raw: null,
+    w: 0,
+    h: 0,
+    rawLo: 0,            // percentile range of the last run, cached per raw
+    rawHi: 1,
+    device: '',          // 'webgpu' | 'wasm' once probed
+    dtype: 'auto',       // auto | fp16 | q4f16 | uint8
+    status: 'idle',      // idle | loading | running | ready | error
+    statusText: 'Run depth to estimate a map from the source image.',
+    ms: 0,
+    autoRun: true,
+    develop: { smooth: 0, black: 0, white: 100, gamma: 1.0, contrast: 0, invert: false },
+    cmap: 'grayscale',
+    preset: 'neutral'
+  },
+
+  /* 3D relief + knife preview state (D-20). Scene units are millimetres. */
+  three3d: {
+    view: 'relief',       // 'relief' (plate + reference knife) | 'knife' (blade preview)
+    mode: 'layers',        // design source: 'layers' (etched passes) | 'depth' (DA V2 map)
+    knife: 'gyuto',        // gyuto | nakiri | paring
+    plateMm: 300,          // physical plate width the source image maps onto
+    depthMm: 2,            // peak-to-peak relief depth in mm (true acid etch is 0.3–0.8)
+    showKnife: true,       // reference knife laid on the relief plate
+    wireframe: false,      // wireframe overlay on the relief (wireframe-sheet homage)
+    invert: false          // flip relief direction (etched sinks ↔ rises)
+  }
+};

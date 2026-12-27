@@ -1,0 +1,18 @@
+/* Narrow-screen layout — source lines 717–728. */
+@media (max-width: 1024px) {
+  html, body { overflow: auto; }
+  .app { height: auto; min-height: 100vh; }
+  .workbench { flex-direction: column; }
+  aside.sidebar, aside.sidebar.right {
+    width: 100%;
+    border-right: none;
+    border-left: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand-sub { display: none; }
+  /* Shift+scrub hint is a desktop gesture; the bar keeps only the zoom controls */
+  .split-hint { display: none; }
+  /* Depth column drops under the canvas on phones (D-18) */
+  .stage-row { flex-direction: column; }
+  .depth-column { flex: none; width: 100%; }
+}

@@ -1,0 +1,2364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>EtchStack Studio v2.1 — Metal Etching &amp; LightBurn CAD</title>
+<style>
+  :root {
+    --bg-0: #09090b;
+    --bg-1: #101013;
+    --bg-2: #131316;
+    --bg-3: #1a1a1e;
+    --border: #26262b;
+    --border-hi: #3a3a42;
+    --text-0: #fafafa;
+    --text-1: #a1a1aa;
+    --text-2: #84848e;
+    --accent: #fafafa;
+    --accent-dim: rgba(250, 250, 250, 0.09);
+    --warn: #f59e0b;
+    --ok: #22c55e;
+    --danger: #ef4444;
+    --radius: 8px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    height: 100%;
+    background: var(--bg-0);
+    color: var(--text-0);
+    font-family: var(--sans);
+    font-size: 12px;
+    line-height: 1.4;
+    overflow: hidden;
+  }
+
+  ::selection { background: rgba(250, 250, 250, 0.22); color: var(--text-0); }
+
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* Header */
+  header.topbar {
+    height: 52px;
+    background: var(--bg-1);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    background: linear-gradient(145deg, #3f3f46 0%, #1b1b20 100%);
+    border: 1px solid rgba(250, 250, 250, 0.10);
+    display: grid;
+    place-items: center;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    flex-shrink: 0;
+  }
+  .brand-title {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text-0);
+    white-space: nowrap;
+  }
+  .brand-sub {
+    font-size: 10px;
+    color: var(--text-2);
+    font-family: var(--mono);
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--bg-0);
+    padding: 3px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+  }
+
+  .tab-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-1);
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: 0.15s ease;
+    white-space: nowrap;
+  }
+  .tab-btn:hover { color: var(--text-0); background: var(--bg-3); }
+  .tab-btn:active { background: var(--bg-2); }
+  .tab-btn.active {
+    background: #232329;
+    color: var(--text-0);
+    box-shadow: inset 0 0 0 1px rgba(250, 250, 250, 0.14);
+  }
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  /* Buttons */
+  button.btn, label.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border-hi);
+    background: var(--bg-2);
+    color: var(--text-0);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: 0.15s ease;
+    white-space: nowrap;
+    user-select: none;
+  }
+  button.btn:hover, label.btn:hover { background: var(--bg-3); border-color: #4a4a53; }
+  button.btn:active, label.btn:active { background: var(--bg-1); border-color: #2e2e36; }
+  button.btn.primary, label.btn.primary {
+    background: #fafafa;
+    border-color: #fafafa;
+    color: #09090b;
+  }
+  button.btn.primary:hover, label.btn.primary:hover { background: #e4e4e7; border-color: #e4e4e7; }
+  button.btn.primary:active, label.btn.primary:active { background: #d4d4d8; border-color: #d4d4d8; }
+  button.btn.sm { padding: 4px 7px; font-size: 10px; }
+  button.btn.active {
+    background: var(--accent-dim);
+    border-color: rgba(250, 250, 250, 0.45);
+    color: var(--text-0);
+  }
+
+  /* Views */
+  .view {
+    flex: 1;
+    min-height: 0;
+    display: none;
+    overflow: hidden;
+  }
+  .view.active { display: flex; }
+
+  /* Workbench 3-Column Layout */
+  .workbench {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    width: 100%;
+    overflow: hidden;
+  }
+
+  aside.sidebar {
+    width: 286px;
+    flex-shrink: 0;
+    background: var(--bg-1);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    padding: 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  aside.sidebar.right {
+    width: 320px;
+    border-right: none;
+    border-left: 1px solid var(--border);
+  }
+
+  .card {
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .card-title {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-1);
+  }
+  .badge {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--bg-0);
+    border: 1px solid var(--border);
+    color: var(--text-1);
+  }
+  .badge.accent {
+    color: var(--text-0);
+    border-color: rgba(250, 250, 250, 0.28);
+    background: var(--accent-dim);
+  }
+  .badge.warn {
+    color: var(--warn);
+    border-color: rgba(245, 158, 11, 0.35);
+    background: rgba(245, 158, 11, 0.12);
+  }
+  /* Controls */
+  .ctrl { display: flex; flex-direction: column; gap: 3px; }
+  .ctrl-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ctrl label, select.ctrl-select {
+    color: var(--text-1);
+    font-size: 11px;
+  }
+  select.ctrl-select, input[type="number"].ctrl-num {
+    width: 100%;
+    background: var(--bg-0);
+    color: var(--text-0);
+    border: 1px solid var(--border-hi);
+    border-radius: 6px;
+    padding: 5px 7px;
+    font-size: 11px;
+    font-family: var(--mono);
+    outline: none;
+  }
+  select.ctrl-select:hover, input[type="number"].ctrl-num:hover { border-color: #4a4a53; }
+  select.ctrl-select:focus, input[type="number"].ctrl-num:focus {
+    border-color: rgba(250, 250, 250, 0.55);
+    box-shadow: 0 0 0 2px rgba(250, 250, 250, 0.10);
+  }
+  .val { font-family: var(--mono); font-size: 11px; color: var(--text-0); }
+  .note {
+    font-size: 10px;
+    color: var(--text-2);
+    line-height: 1.35;
+    background: var(--bg-0);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 7px;
+  }
+
+  input[type="range"] {
+    width: 100%;
+    appearance: none;
+    height: 4px;
+    background: var(--bg-0);
+    border-radius: 99px;
+    outline: none;
+    border: 1px solid var(--border);
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    appearance: none;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: #fafafa;
+    border: 2px solid var(--bg-1);
+    cursor: pointer;
+    transition: box-shadow 0.15s ease;
+  }
+  input[type="range"]::-webkit-slider-thumb:hover {
+    box-shadow: 0 0 0 4px rgba(250, 250, 250, 0.14);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: #fafafa;
+    border: 2px solid var(--bg-1);
+    cursor: pointer;
+  }
+  input[type="range"]::-moz-range-thumb:hover {
+    box-shadow: 0 0 0 4px rgba(250, 250, 250, 0.14);
+  }
+
+  .seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    background: var(--bg-0);
+    padding: 3px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+  }
+  .seg.cols-4 { grid-template-columns: repeat(4, 1fr); }
+  .seg button {
+    border: none;
+    background: transparent;
+    color: var(--text-1);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 5px 4px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: 0.15s ease;
+  }
+  .seg button:hover { color: var(--text-0); background: rgba(250, 250, 250, 0.06); }
+  .seg button:active { background: rgba(250, 250, 250, 0.03); }
+  .seg button:disabled { opacity: 0.35; cursor: not-allowed; }
+  .seg button.active {
+    background: #232329;
+    color: var(--text-0);
+    box-shadow: inset 0 0 0 1px rgba(250, 250, 250, 0.16);
+  }
+
+  .check-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--text-1);
+    cursor: pointer;
+    user-select: none;
+  }
+  .check-row:hover { color: var(--text-0); }
+  .check-row input[type="checkbox"] {
+    accent-color: #e4e4e7;
+    width: 14px;
+    height: 14px;
+    cursor: pointer;
+  }
+  /* Center Scrollable CAD Workspace */
+  main.stage-wrap {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background:
+      radial-gradient(circle at 50% 18%, rgba(250, 250, 250, 0.03), transparent 55%),
+      var(--bg-0);
+    overflow: hidden;
+  }
+
+  .stage-bar {
+    height: 36px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-1);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .stage-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-1);
+  }
+  .split-hint {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-2);
+  }
+
+  .stage-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .canvas-stage {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 380px;
+    padding: 18px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    overflow: hidden;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+    background-color: var(--bg-1);
+    background-image:
+      linear-gradient(45deg, #0a0a0a 25%, transparent 25%),
+      linear-gradient(-45deg, #0a0a0a 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #0a0a0a 75%),
+      linear-gradient(-45deg, transparent 75%, #0a0a0a 75%);
+    background-size: 20px 20px;
+    background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+  }
+
+  #mainCanvas {
+    max-width: 100%;
+    max-height: 540px;
+    border-radius: 6px;
+    border: 1px solid var(--border-hi);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
+    cursor: crosshair;
+    display: block;
+    transform-origin: center center;
+  }
+  .canvas-stage.dragging { cursor: grabbing; }
+  .canvas-stage.dragging #mainCanvas { cursor: grabbing; }
+
+  /* Separated Sequence Strip */
+  .sequence-panel {
+    background: var(--bg-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .sequence-grid {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+  .seq-card {
+    min-width: 168px;
+    max-width: 185px;
+    flex-shrink: 0;
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    cursor: pointer;
+    transition: 0.15s ease;
+  }
+  .seq-card:hover { border-color: var(--border-hi); }
+  .seq-card.solo {
+    border-color: rgba(250, 250, 250, 0.55);
+    box-shadow: inset 0 0 0 1px rgba(250, 250, 250, 0.22);
+  }
+  .seq-card canvas {
+    width: 100%;
+    height: 138px;
+    object-fit: contain;
+    background: #fff;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  .seq-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    font-family: var(--mono);
+    font-size: 10px;
+  }
+  .seq-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    display: inline-block;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+
+  .bridge-btn {
+    align-self: center;
+    flex-shrink: 0;
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    padding: 10px 5px;
+    border-radius: 6px;
+    border: 1px dashed var(--border-hi);
+    background: var(--bg-0);
+    color: var(--text-1);
+    font-family: var(--mono);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    cursor: pointer;
+    transition: 0.15s ease;
+  }
+  .bridge-btn:hover { border-color: #4a4a53; color: var(--text-0); }
+  .bridge-btn.repaint {
+    border-style: solid;
+    border-color: rgba(245, 158, 11, 0.55);
+    color: var(--warn);
+    background: rgba(245, 158, 11, 0.1);
+  }
+
+  .stage-status {
+    height: 30px;
+    padding: 0 14px;
+    border-top: 1px solid var(--border);
+    background: var(--bg-1);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-2);
+    flex-shrink: 0;
+  }
+  /* Histogram */
+  #histogramCanvas {
+    width: 100%;
+    height: 96px;
+    background: var(--bg-0);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    display: block;
+    cursor: ew-resize;
+  }
+
+  /* Layer Stack */
+  .layer-list { display: flex; flex-direction: column; gap: 7px; }
+  .layer-item {
+    background: var(--bg-0);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .layer-item.solo {
+    border-color: rgba(250, 250, 250, 0.55);
+    box-shadow: inset 0 0 0 1px rgba(250, 250, 250, 0.22);
+  }
+  .layer-top { display: flex; align-items: center; gap: 5px; }
+  .layer-grade {
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+    border-top: 1px solid var(--border);
+    padding-top: 7px;
+  }
+  .layer-item.graded .layer-grade { display: flex; }
+  .layer-swatch {
+    width: 20px;
+    height: 20px;
+    border: 1px solid rgba(255,255,255,0.22);
+    border-radius: 4px;
+    background: none;
+    padding: 0;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .layer-name { font-weight: 700; font-size: 11px; font-family: var(--mono); }
+  .layer-meta { margin-left: auto; font-size: 10px; font-family: var(--mono); color: var(--text-2); }
+  .icon-btn {
+    border: 1px solid var(--border);
+    background: var(--bg-2);
+    color: var(--text-1);
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 9px;
+    font-weight: 700;
+    font-family: var(--mono);
+    transition: 0.15s ease;
+  }
+  .icon-btn:hover { background: var(--bg-3); border-color: var(--border-hi); color: var(--text-0); }
+  .icon-btn:active { background: var(--bg-1); }
+  .icon-btn.off { opacity: 0.38; }
+  .icon-btn.active {
+    background: var(--accent-dim);
+    border-color: rgba(250, 250, 250, 0.45);
+    color: var(--text-0);
+  }
+
+  /* Running Tutorial */
+  .tutorial-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    max-height: 250px;
+    overflow-y: auto;
+  }
+  .tut-step {
+    background: var(--bg-0);
+    border-left: 3px solid #d4d4d8;
+    border-radius: 4px;
+    padding: 6px 8px;
+    font-size: 10px;
+    color: var(--text-1);
+  }
+  .tut-step.repaint { border-left-color: var(--warn); }
+  .tut-step strong { color: var(--text-0); font-family: var(--mono); }
+
+  /* Tab 2: SVG Viewport */
+  .svg-viewport-wrap {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-0);
+    overflow: hidden;
+  }
+  .svg-canvas-box {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-image: radial-gradient(var(--border) 1px, transparent 1px);
+    background-size: 18px 18px;
+    cursor: grab;
+  }
+  .svg-canvas-box.dragging { cursor: grabbing; }
+  .svg-layer-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .svg-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 7px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-0);
+    font-family: var(--mono);
+    font-size: 10px;
+    cursor: pointer;
+    transition: 0.15s ease;
+  }
+  .svg-pill:hover { border-color: var(--border-hi); }
+  .svg-pill.off { opacity: 0.4; }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 18px;
+    right: 18px;
+    background: var(--bg-3);
+    border: 1px solid var(--border-hi);
+    color: var(--text-0);
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+    transition: 0.2s ease;
+    z-index: 1000;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  /* Drop Overlay */
+  .drop-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(9, 9, 11, 0.88);
+    border: 3px dashed #71717a;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 999;
+    pointer-events: none;
+  }
+  .drop-overlay.show { display: flex; }
+  .drop-msg { font-size: 18px; font-weight: 700; color: var(--text-0); font-family: var(--mono); }
+
+  ::-webkit-scrollbar { width: 7px; height: 7px; }
+  ::-webkit-scrollbar-track { background: var(--bg-0); }
+  ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 99px; }
+  ::-webkit-scrollbar-thumb:hover { background: #52525b; }
+
+  /* Keyboard focus rings */
+  button.btn:focus-visible, label.btn:focus-visible,
+  .tab-btn:focus-visible, .seg button:focus-visible, .icon-btn:focus-visible,
+  .bridge-btn:focus-visible, .svg-pill:focus-visible, .layer-swatch:focus-visible,
+  select.ctrl-select:focus-visible, input[type="number"].ctrl-num:focus-visible,
+  input[type="range"]:focus-visible, .check-row input[type="checkbox"]:focus-visible {
+    outline: 2px solid rgba(250, 250, 250, 0.75);
+    outline-offset: 2px;
+  }
+
+  @media (max-width: 1024px) {
+    html, body { overflow: auto; }
+    .app { height: auto; min-height: 100vh; }
+    .workbench { flex-direction: column; }
+    aside.sidebar, aside.sidebar.right {
+      width: 100%;
+      border-right: none;
+      border-left: none;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand-sub { display: none; }
+    .split-hint { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- TOP HEADER WITH TABS -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+          <polyline points="2 17 12 22 22 17"></polyline>
+          <polyline points="2 12 12 17 22 12"></polyline>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">EtchStack Studio v2.1</div>
+        <div class="brand-sub">Metal Etching &amp; LightBurn CAD</div>
+      </div>
+    </div>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="etch" role="tab">1. Multi-Layer Etch &amp; Stencil</button>
+      <button class="tab-btn" data-tab="svg" role="tab">2. Advanced SVG &amp; Hatch</button>
+    </nav>
+
+    <div class="header-actions">
+      <input type="file" id="fileInput" accept="image/*" hidden />
+      <label class="btn primary" for="fileInput">Upload</label>
+      <button class="btn" id="loadSampleBtn">Sample</button>
+    </div>
+  </header>
+
+  <!-- ==================== TAB 1: MULTI-LAYER ETCH ==================== -->
+  <section class="view active" id="view-etch">
+    <div class="workbench">
+      <!-- LEFT SIDEBAR -->
+      <aside class="sidebar">
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Tone &amp; Relief</span>
+            <div style="display:flex;gap:4px;">
+              <button class="btn sm" id="seedLayersBtn" title="Copy these values into every layer's grade">Seed Layers</button>
+              <button class="btn sm" id="resetToneBtn">Reset</button>
+            </div>
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Brightness</label><span class="val" id="brightnessVal">0</span></div>
+            <input type="range" id="brightness" min="-100" max="100" value="0" />
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Contrast</label><span class="val" id="contrastVal">18</span></div>
+            <input type="range" id="contrast" min="-100" max="100" value="18" />
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Gamma / Exposure</label><span class="val" id="gammaVal">1.00</span></div>
+            <input type="range" id="gamma" min="0.25" max="2.50" step="0.05" value="1.00" />
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Edge / Detail Boost</label><span class="val" id="edgeBoostVal">0%</span></div>
+            <input type="range" id="edgeBoost" min="0" max="100" step="5" value="0" />
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Smooth / Blur</label><span class="val" id="blurVal">0.0 px</span></div>
+            <input type="range" id="blur" min="0" max="4" step="0.5" value="0" />
+          </div>
+          <label class="check-row">
+            <span>Invert Luminance</span>
+            <input type="checkbox" id="invertToggle" />
+          </label>
+          <div class="ctrl">
+            <label>Detail Resolution</label>
+            <select class="ctrl-select" id="detailSel">
+              <option value="480">Draft (480 px)</option>
+              <option value="640" selected>Standard (640 px)</option>
+              <option value="960">Fine (960 px)</option>
+              <option value="1280">Max (1280 px)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Laser Dither &amp; Halftone</span>
+            <span class="badge accent" id="ditherBadge">Threshold</span>
+          </div>
+          <select class="ctrl-select" id="ditherSelect">
+            <option value="threshold">Threshold (Hard Cutoff)</option>
+            <option value="artist">Artist Sequence (Outline → Mass → Shade → Dimple)</option>
+            <option value="floyd">Floyd–Steinberg (Error Diffusion)</option>
+            <option value="stucki">Stucki (Wide Diffusion)</option>
+            <option value="jarvis">Jarvis–Judice–Ninke</option>
+            <option value="atkinson">Atkinson (Crisp Highlight)</option>
+            <option value="sierra">Sierra Lite (Fast Diffusion)</option>
+            <option value="bayer4">Bayer 4×4 (Ordered Matrix)</option>
+            <option value="bayer8">Bayer 8×8 (Ordered Matrix)</option>
+            <option value="halftone">Newsprint / Clustered Dot</option>
+            <option value="grayscale">Grayscale (Raw Slicing)</option>
+          </select>
+          <div class="note" id="ditherNote">Hard luminance slicing with clean vector-friendly boundaries.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Layers &amp; Band Mode</span>
+            <span class="badge accent" id="modeBadge">Cumulative</span>
+          </div>
+          <div class="seg cols-4" id="layerPresets">
+            <button data-preset="3">3L</button>
+            <button data-preset="4" class="active">4L</button>
+            <button data-preset="5">5L</button>
+            <button data-preset="6">6L</button>
+          </div>
+          <div class="seg">
+            <button id="modeCumulative" class="active">Cumulative</button>
+            <button id="modeIsolated">Isolated Band</button>
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Master Mask Opacity</label><span class="val" id="masterOpacityVal">78%</span></div>
+            <input type="range" id="masterOpacity" min="0" max="100" value="78" />
+          </div>
+          <label class="check-row">
+            <span>Original Base Underlay</span>
+            <input type="checkbox" id="showBaseToggle" checked />
+          </label>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><span class="card-title">Export &amp; Summary</span></div>
+          <button class="btn primary" id="exportSvgBtn">Grouped LightBurn SVG</button>
+          <button class="btn" id="exportAllPngBtn">Bulk Layer Stencil PNGs</button>
+          <button class="btn" id="exportCompositeBtn">Composite Overlay PNG</button>
+          <button class="btn" id="copySummaryBtn">Copy Etch Sequence Summary</button>
+        </div>
+      </aside>
+
+      <!-- CENTER CANVAS + SEQUENCE STRIP -->
+      <main class="stage-wrap">
+        <div class="stage-bar">
+          <span class="stage-title" id="stageModeTitle">Composite Color-Masked Stencil Canvas</span>
+          <span class="split-hint">Hold <strong>Shift + Move</strong> to scrub · Drag pans · Wheel zooms</span>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+            <button class="btn sm" id="canvasZoomOut" title="Zoom out">−</button>
+            <span class="badge" id="canvasZoomBadge">100%</span>
+            <button class="btn sm" id="canvasZoomIn" title="Zoom in">+</button>
+            <button class="btn sm" id="canvasZoomFit" title="Reset view / fit canvas">Fit</button>
+          </div>
+        </div>
+
+        <div class="stage-scroll">
+          <div class="canvas-stage" id="canvasStage">
+            <canvas id="mainCanvas"></canvas>
+          </div>
+
+          <section class="sequence-panel">
+            <div class="card-head">
+              <span class="card-title">Separated Sequence Strip (Deepest PASS 01 → Shallowest)</span>
+              <span class="badge warn">Click between passes to toggle REPAINT / KEEP MASK</span>
+            </div>
+            <div class="sequence-grid" id="sequenceGrid"></div>
+          </section>
+        </div>
+
+        <div class="stage-status">
+          <span id="statusDims">—</span>
+          <span id="statusInfo">Drag &amp; drop any image onto the window to load</span>
+        </div>
+      </main>
+
+      <!-- RIGHT PANEL: HISTOGRAM, LAYER STACK, RUNNING TUTORIAL -->
+      <aside class="sidebar right">
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Live Histogram &amp; Cutoffs</span>
+            <span class="badge">Drag lines</span>
+          </div>
+          <canvas id="histogramCanvas" width="290" height="96"></canvas>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Layer Stack</span>
+            <div style="display:flex;gap:4px;">
+              <button class="btn sm" id="removeLayerBtn">−</button>
+              <button class="btn sm" id="addLayerBtn">+</button>
+            </div>
+          </div>
+          <div class="layer-list" id="layerList"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Running Shop-Floor Tutorial</span>
+            <span class="badge accent" id="stepCountBadge">0 steps</span>
+          </div>
+          <div class="tutorial-list" id="tutorialList"></div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 2: ADVANCED SVG & HATCH ==================== -->
+  <section class="view" id="view-svg">
+    <div class="workbench">
+      <aside class="sidebar">
+        <div class="card">
+          <div class="card-head"><span class="card-title">Contour Tracing</span></div>
+          <div class="ctrl">
+            <label>Trace Mode</label>
+            <select class="ctrl-select" id="svgTraceMode">
+              <option value="contours">Filled Contours (LightBurn)</option>
+              <option value="edge">Edge / Boundary Stroke</option>
+              <option value="bands">Stepped Relief Bands</option>
+            </select>
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Curve Simplification</label><span class="val" id="svgSimplifyVal">1.5</span></div>
+            <input type="range" id="svgSimplify" min="0.5" max="6" step="0.25" value="1.5" />
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Min Area / Speckle Filter</label><span class="val" id="svgMinAreaVal">18 px²</span></div>
+            <input type="range" id="svgMinArea" min="0" max="200" step="2" value="18" />
+          </div>
+          <label class="check-row">
+            <span>Preserve Holes &amp; Islands</span>
+            <input type="checkbox" id="svgPreserveHoles" checked />
+          </label>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><span class="card-title">Hatch Fill Generator</span></div>
+          <div class="ctrl">
+            <label>Hatch Pattern</label>
+            <select class="ctrl-select" id="hatchPattern">
+              <option value="none">None</option>
+              <option value="0">Parallel 0°</option>
+              <option value="45" selected>Parallel 45°</option>
+              <option value="90">Parallel 90°</option>
+              <option value="135">Parallel 135°</option>
+              <option value="cross">Cross-Hatch (0°/90°)</option>
+              <option value="zigzag">Zigzag Fill</option>
+            </select>
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Hatch Spacing</label><span class="val" id="hatchSpacingVal">8 px</span></div>
+            <input type="range" id="hatchSpacing" min="4" max="24" step="1" value="8" />
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Stroke Weight</label><span class="val" id="svgStrokeVal">1.0</span></div>
+            <input type="range" id="svgStroke" min="0.25" max="4" step="0.25" value="1.0" />
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><span class="card-title">Registration &amp; Export</span></div>
+          <label class="check-row">
+            <span>Registration Crosshairs</span>
+            <input type="checkbox" id="svgCrosshairs" checked />
+          </label>
+          <label class="check-row">
+            <span>Border Frame</span>
+            <input type="checkbox" id="svgBorder" checked />
+          </label>
+          <button class="btn primary" id="svgRebuildBtn">Rebuild Vector SVG</button>
+          <button class="btn" id="svgExportBtn">Download Grouped SVG</button>
+          <button class="btn" id="svgExportDxfBtn">Download DXF Polyline</button>
+        </div>
+      </aside>
+
+      <div class="svg-viewport-wrap">
+        <div class="stage-bar">
+          <span class="stage-title">Interactive Vector Viewport (Wheel to Zoom · Drag to Pan)</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button class="btn sm" id="svgZoomOut">−</button>
+            <span class="badge" id="svgZoomBadge">100%</span>
+            <button class="btn sm" id="svgZoomIn">+</button>
+            <button class="btn sm" id="svgZoomReset">Fit</button>
+          </div>
+        </div>
+        <div class="svg-canvas-box" id="svgViewport">
+          <div id="svgHost" style="transform-origin:center center;"></div>
+        </div>
+        <div class="stage-status">
+          <span id="svgStats">Paths: 0 · Hatch Lines: 0</span>
+          <span>LightBurn Layer-Grouped Vector Output</span>
+        </div>
+      </div>
+
+      <aside class="sidebar right">
+        <div class="card">
+          <div class="card-head"><span class="card-title">SVG Layer Overrides</span></div>
+          <div class="svg-layer-pills" id="svgLayerPills"></div>
+          <div class="note">Toggle layers on/off or adjust per-layer LightBurn hex colors in Tab 1.</div>
+        </div>
+      </aside>
+    </div>
+  </section>
+</div>
+
+<div class="drop-overlay" id="dropOverlay">
+  <div class="drop-msg">Drop Image to Load into EtchStack v2.1</div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const LIGHTBURN_COLORS = [
+    '#ff2d55', '#00a8ff', '#22c55e', '#f59e0b',
+    '#a855f7', '#06b6d4', '#f97316', '#e2e8f0'
+  ];
+
+  const DITHER_NOTES = {
+    threshold: 'Hard luminance slicing with clean vector-friendly boundaries.',
+    artist: 'Etcher\'s pass order: outline linework first (deepest bite), then large dark masses, mid shading bands, and dimple/peen texture last. Every layer card carries its own cutoff, floor, tone and relief — each slider moves only its own pass.',
+    floyd: 'Balanced Floyd–Steinberg error diffusion for smooth metal tonal transitions.',
+    stucki: 'Wide kernel diffusion reducing banding on curved blades and scales.',
+    jarvis: 'Fine multi-row diffusion suited for high-detail portrait etching.',
+    atkinson: 'Crisp highlight-preserving diffusion; great for stencil ablation.',
+    sierra: 'Lightweight error diffusion with fast real-time feedback.',
+    bayer4: 'Structured 4×4 ordered matrix for classic mechanical dot textures.',
+    bayer8: 'Fine 8×8 ordered dithering with predictable laser dot spacing.',
+    halftone: 'Clustered newsprint dots for screen/photo-resist transfer.',
+    grayscale: 'Direct luminance slicing without dithering noise.'
+  };
+
+  const state = {
+    srcCanvas: document.createElement('canvas'),
+    procWidth: 480,
+    procHeight: 600,
+    detailCap: 640,
+    gray: null,
+    workingGray: null,
+    quantized: null,
+    layerMasks: [],
+    coverage: [],
+    seqCanvases: [],
+    histogram: new Uint32Array(256),
+
+    brightness: 0,
+    contrast: 18,
+    gamma: 1.0,
+    edgeBoost: 0,
+    blur: 0,
+    invert: false,
+    dither: 'threshold',
+    etchMode: 'cumulative',
+    masterOpacity: 0.78,
+    showBase: true,
+    soloIndex: -1,
+
+    splitActive: false,
+    splitX: 0.5,
+
+    canvasView: { zoom: 1, panX: 0, panY: 0 },
+
+    repaintBetween: [true, true, true],
+    layers: [
+      { id: 1, threshold: 64,  floor: 0,   graded: false, grade: { brightness: 0, contrast: 18, gamma: 1, edge: 0, smooth: 0, invert: false }, color: '#ff2d55', visible: true, opacity: 1.0 },
+      { id: 2, threshold: 128, floor: 64,  graded: false, grade: { brightness: 0, contrast: 18, gamma: 1, edge: 0, smooth: 0, invert: false }, color: '#00a8ff', visible: true, opacity: 1.0 },
+      { id: 3, threshold: 192, floor: 128, graded: false, grade: { brightness: 0, contrast: 18, gamma: 1, edge: 0, smooth: 0, invert: false }, color: '#22c55e', visible: true, opacity: 1.0 },
+      { id: 4, threshold: 255, floor: 192, graded: false, grade: { brightness: 0, contrast: 18, gamma: 1, edge: 0, smooth: 0, invert: false }, color: '#f59e0b', visible: true, opacity: 1.0 }
+    ],
+
+    svg: {
+      traceMode: 'contours',
+      simplify: 1.5,
+      minArea: 18,
+      preserveHoles: true,
+      hatchPattern: '45',
+      hatchSpacing: 8,
+      stroke: 1.0,
+      crosshairs: true,
+      border: true,
+      zoom: 1,
+      panX: 0,
+      panY: 0,
+      markup: '',
+      dxf: '',
+      stats: { paths: 0, hatches: 0 }
+    }
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const mainCanvas = $('mainCanvas');
+  const mainCtx = mainCanvas.getContext('2d');
+  const histCanvas = $('histogramCanvas');
+  const histCtx = histCanvas.getContext('2d');
+
+  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+  function hexToRgb(hex) {
+    const n = parseInt(hex.replace('#', ''), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function debounce(fn, ms = 30) {
+    let t;
+    return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
+  }
+  function showToast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  /* ---------------- Sample Artwork ---------------- */
+  function generateSampleImage() {
+    const W = 480, H = 600;
+    state.srcCanvas.width = W;
+    state.srcCanvas.height = H;
+    const ctx = state.srcCanvas.getContext('2d');
+
+    const bg = ctx.createRadialGradient(W * 0.5, H * 0.38, 25, W * 0.5, H * 0.5, H * 0.72);
+    bg.addColorStop(0, '#3a424f');
+    bg.addColorStop(0.52, '#181d26');
+    bg.addColorStop(1, '#06080b');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    for (let i = 0; i < 6; i++) {
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(220,230,242,0.75)' : 'rgba(90,104,125,0.6)';
+      ctx.lineWidth = i === 0 ? 5 : 2;
+      const pad = 26 + i * 10;
+      ctx.beginPath();
+      ctx.moveTo(pad, H - 24);
+      ctx.lineTo(pad, 215 + i * 5);
+      ctx.quadraticCurveTo(W / 2, 10 + i * 18, W - pad, 215 + i * 5);
+      ctx.lineTo(W - pad, H - 24);
+      ctx.closePath();
+      ctx.stroke();
+    }
+
+    const halo = ctx.createRadialGradient(W / 2, 235, 16, W / 2, 235, 138);
+    halo.addColorStop(0, '#ffffff');
+    halo.addColorStop(0.45, '#94a3b8');
+    halo.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(W / 2, 235, 138, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(W / 2, 290);
+    for (let i = 0; i < 10; i++) {
+      ctx.save();
+      ctx.rotate((i / 10) * Math.PI * 2);
+      const pg = ctx.createLinearGradient(0, -15, 0, -120);
+      pg.addColorStop(0, '#0c0f14');
+      pg.addColorStop(0.6, '#94a3b8');
+      pg.addColorStop(1, '#f8fafc');
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.moveTo(0, -28);
+      ctx.quadraticCurveTo(32, -74, 0, -118);
+      ctx.quadraticCurveTo(-32, -74, 0, -28);
+      ctx.fill();
+      ctx.strokeStyle = '#090b0f';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = '#0b0e14';
+    ctx.beginPath();
+    ctx.arc(0, 0, 52, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
+
+    syncDimensions();
+    runPipeline(true);
+  }
+
+  function loadImageFile(file) {
+    if (!file || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        state.srcCanvas.width = img.naturalWidth;
+        state.srcCanvas.height = img.naturalHeight;
+        state.srcCanvas.getContext('2d').drawImage(img, 0, 0);
+        syncDimensions();
+        runPipeline(true);
+        $('statusInfo').textContent = `Loaded: ${file.name}`;
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function syncDimensions() {
+    const sw = state.srcCanvas.width || 480;
+    const sh = state.srcCanvas.height || 600;
+    const scale = Math.min(1, state.detailCap / Math.max(sw, sh));
+    state.procWidth = Math.max(120, Math.round(sw * scale));
+    state.procHeight = Math.max(120, Math.round(sh * scale));
+    mainCanvas.width = state.procWidth;
+    mainCanvas.height = state.procHeight;
+    $('statusDims').textContent = `${state.procWidth} × ${state.procHeight} px · ${state.layers.length} Layers`;
+  }
+
+  function syncRepaintArray() {
+    const needed = Math.max(0, state.layers.length - 1);
+    while (state.repaintBetween.length < needed) state.repaintBetween.push(true);
+    state.repaintBetween.length = needed;
+  }
+
+  /* ---------------- Dither & Pixel Pipeline ---------------- */
+  const BAYER_4 = [
+    [0, 8, 2, 10],
+    [12, 4, 14, 6],
+    [3, 11, 1, 9],
+    [15, 7, 13, 5]
+  ];
+  const BAYER_8 = (() => {
+    const m = Array.from({ length: 8 }, () => Array(8).fill(0));
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        let v = 0, bit = 1;
+        for (let i = 0; i < 3; i++) {
+          const xi = (x >> i) & 1, yi = (y >> i) & 1;
+          v += ((xi ^ yi) * 2 + yi) * bit;
+          bit *= 4;
+        }
+        m[y][x] = v;
+      }
+    }
+    return m;
+  })();
+
+  function applyEdgeBoost(gray, W, H, amount) {
+    if (amount <= 0) return gray;
+    const out = new Uint8ClampedArray(gray.length);
+    const k = amount / 100;
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        const i = y * W + x;
+        const lap = 4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - W] - gray[i + W];
+        out[i] = clamp(gray[i] + lap * k * 1.4, 0, 255);
+      }
+    }
+    return out;
+  }
+
+  function applyDither(gray, W, H, mode) {
+    const buf = new Float32Array(gray.length);
+    for (let i = 0; i < gray.length; i++) buf[i] = gray[i];
+    const levels = Math.max(2, state.layers.length);
+    const step = 255 / (levels - 1);
+
+    if (mode === 'threshold' || mode === 'grayscale' || mode === 'artist') {
+      return new Uint8ClampedArray(gray);
+    }
+    if (mode === 'bayer4' || mode === 'bayer8') {
+      const mat = mode === 'bayer4' ? BAYER_4 : BAYER_8;
+      const size = mode === 'bayer4' ? 4 : 8;
+      const denom = size * size;
+      const out = new Uint8ClampedArray(W * H);
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const t = ((mat[y % size][x % size] + 0.5) / denom - 0.5) * (255 / levels);
+          out[y * W + x] = clamp(buf[y * W + x] + t, 0, 255);
+        }
+      }
+      return out;
+    }
+    if (mode === 'halftone') {
+      const out = new Uint8ClampedArray(W * H);
+      const cell = 6;
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const cx = (x % cell) - cell / 2;
+          const cy = (y % cell) - cell / 2;
+          const dist = Math.sqrt(cx * cx + cy * cy) / (cell * 0.72);
+          const lum = buf[y * W + x] / 255;
+          out[y * W + x] = lum > dist ? 255 : 0;
+        }
+      }
+      return out;
+    }
+
+    const diffuse = (x, y, err, w) => {
+      if (x >= 0 && x < W && y >= 0 && y < H) {
+        buf[y * W + x] = clamp(buf[y * W + x] + err * w, 0, 255);
+      }
+    };
+
+    const out = new Uint8ClampedArray(W * H);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        const oldV = buf[i];
+        const newV = Math.round(oldV / step) * step;
+        out[i] = newV;
+        const err = oldV - newV;
+        if (mode === 'floyd') {
+          diffuse(x + 1, y, err, 7 / 16);
+          diffuse(x - 1, y + 1, err, 3 / 16);
+          diffuse(x, y + 1, err, 5 / 16);
+          diffuse(x + 1, y + 1, err, 1 / 16);
+        } else if (mode === 'atkinson') {
+          for (const [dx, dy] of [[1,0],[2,0],[-1,1],[0,1],[1,1],[0,2]]) diffuse(x + dx, y + dy, err, 1 / 8);
+        } else if (mode === 'sierra') {
+          diffuse(x + 1, y, err, 2 / 4);
+          diffuse(x - 1, y + 1, err, 1 / 4);
+          diffuse(x, y + 1, err, 1 / 4);
+        } else if (mode === 'jarvis') {
+          const k = [[1,0,7],[2,0,5],[-2,1,3],[-1,1,5],[0,1,7],[1,1,5],[2,1,3],[-2,2,1],[-1,2,3],[0,2,5],[1,2,3],[2,2,1]];
+          for (const [dx, dy, w] of k) diffuse(x + dx, y + dy, err, w / 48);
+        } else if (mode === 'stucki') {
+          const k = [[1,0,8],[2,0,4],[-2,1,2],[-1,1,4],[0,1,8],[1,1,4],[2,1,2],[-2,2,1],[-1,2,2],[0,2,4],[1,2,2],[2,2,1]];
+          for (const [dx, dy, w] of k) diffuse(x + dx, y + dy, err, w / 42);
+        }
+      }
+    }
+    return out;
+  }
+
+  /* ---------------- Per-layer grading ----------------
+     Each pass gets its own rendition of the source: toneTransform
+     (brightness/contrast/gamma/invert) + edge detail + smoothing,
+     then floor/cutoff slice that grey. Nothing leaks across layers. */
+  function toneTransform(srcLum, W, H, p) {
+    const out = new Uint8ClampedArray(srcLum.length);
+    const cFactor = (259 * (p.contrast + 255)) / (255 * (259 - p.contrast));
+    const invGamma = 1 / p.gamma;
+    for (let i = 0; i < srcLum.length; i++) {
+      let lum = cFactor * (srcLum[i] + p.brightness - 128) + 128;
+      lum = 255 * Math.pow(clamp(lum, 0, 255) / 255, invGamma);
+      if (p.invert) lum = 255 - lum;
+      out[i] = lum;
+    }
+    return out;
+  }
+  function boxBlur(g, W, H, r) {
+    if (r <= 0) return g;
+    const tmp = new Uint8ClampedArray(g.length);
+    const out = new Uint8ClampedArray(g.length);
+    const win = r * 2 + 1;
+    for (let y = 0; y < H; y++) {
+      const row = y * W;
+      let acc = 0;
+      for (let x = -r; x <= r; x++) acc += g[row + clamp(x, 0, W - 1)];
+      for (let x = 0; x < W; x++) {
+        tmp[row + x] = acc / win;
+        acc += g[row + clamp(x + r + 1, 0, W - 1)] - g[row + clamp(x - r, 0, W - 1)];
+      }
+    }
+    for (let x = 0; x < W; x++) {
+      let acc = 0;
+      for (let y = -r; y <= r; y++) acc += tmp[clamp(y, 0, H - 1) * W + x];
+      for (let y = 0; y < H; y++) {
+        out[y * W + x] = acc / win;
+        acc += tmp[clamp(y + r + 1, 0, H - 1) * W + x] - tmp[clamp(y - r, 0, H - 1) * W + x];
+      }
+    }
+    return out;
+  }
+  function layerGrey(l) {
+    const W = state.procWidth, H = state.procHeight;
+    let out = toneTransform(state.srcLum, W, H, l.grade);
+    if (l.grade.edge !== 0) out = applyEdgeBoost(out, W, H, l.grade.edge);
+    if (l.grade.smooth > 0) out = boxBlur(out, W, H, Math.round(l.grade.smooth));
+    return out;
+  }
+
+  function computeGrayscale() {
+    const W = state.procWidth, H = state.procHeight;
+    const tmp = document.createElement('canvas');
+    tmp.width = W; tmp.height = H;
+    const tctx = tmp.getContext('2d');
+    if (state.blur > 0) tctx.filter = `blur(${state.blur}px)`;
+    tctx.drawImage(state.srcCanvas, 0, 0, W, H);
+    tctx.filter = 'none';
+
+    const data = tctx.getImageData(0, 0, W, H).data;
+    const srcLum = new Uint8ClampedArray(W * H);
+    for (let i = 0; i < W * H; i++) {
+      srcLum[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+    }
+    state.srcLum = srcLum;
+
+    const gray = toneTransform(srcLum, W, H, state);
+    const hist = new Uint32Array(256);
+    for (let i = 0; i < W * H; i++) hist[gray[i]]++;
+    state.gray = gray;
+    state.histogram = hist;
+    const boosted = applyEdgeBoost(gray, W, H, state.edgeBoost);
+    state.workingGray = applyDither(boosted, W, H, state.dither);
+  }
+
+  /* ---------------- Artist Sequence (etcher's pass order) ----------------
+     Passes follow how a hand etcher builds a plate:
+       01 OUTLINE    contour linework — the deepest bite, tone-independent
+       02 DARK MASS  large shadow patches — closed and speckle-free
+       03.. SHADE    mid-tone bands between cutoffs, deeper first
+       NN DIMPLE     hex dimple/peen texture over the light zone, last     */
+  const ARTIST_CRAFT = {
+    'OUTLINE': 'Cut the contour linework first — the deepest bite defines the drawing.',
+    'OUTLINE + MASS': 'Cut contour lines and lay in the dark masses together — the structure pass.',
+    'DARK MASS': 'Lay in the large shadow patches — solid, speckle-free dark areas.',
+    'SHADE': 'Work the mid tones — shallow shading between the masses and the light.',
+    'DIMPLE': 'Finish with dimple texture — peen dots fade out as the light rises.'
+  };
+  function orMasks(a, b) {
+    const out = new Uint8Array(a.length);
+    for (let i = 0; i < a.length; i++) out[i] = a[i] | b[i];
+    return out;
+  }
+  function andMasks(a, b) {
+    const out = new Uint8Array(a.length);
+    for (let i = 0; i < a.length; i++) out[i] = a[i] & b[i];
+    return out;
+  }
+  function dilateMask(m, W, H) {
+    const out = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if (!m[y * W + x]) continue;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= H) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx;
+            if (nx >= 0 && nx < W) out[ny * W + nx] = 1;
+          }
+        }
+      }
+    }
+    return out;
+  }
+  function erodeMask(m, W, H) {
+    const out = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        let solid = 1;
+        for (let dy = -1; dy <= 1 && solid; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= H) { solid = 0; break; }
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx;
+            if (nx < 0 || nx >= W || !m[ny * W + nx]) { solid = 0; break; }
+          }
+        }
+        out[y * W + x] = solid;
+      }
+    }
+    return out;
+  }
+  function keepLargeRegions(m, W, H, minArea) {
+    const visited = new Uint8Array(W * H);
+    const stack = new Int32Array(W * H);
+    const out = new Uint8Array(W * H);
+    const pix = [];
+    for (let i = 0; i < W * H; i++) {
+      if (!m[i] || visited[i]) continue;
+      pix.length = 0;
+      let sp = 0;
+      stack[sp++] = i;
+      visited[i] = 1;
+      while (sp > 0) {
+        const c = stack[--sp];
+        pix.push(c);
+        const cx = c % W, cy = (c / W) | 0;
+        if (cx > 0 && m[c - 1] && !visited[c - 1]) { visited[c - 1] = 1; stack[sp++] = c - 1; }
+        if (cx < W - 1 && m[c + 1] && !visited[c + 1]) { visited[c + 1] = 1; stack[sp++] = c + 1; }
+        if (cy > 0 && m[c - W] && !visited[c - W]) { visited[c - W] = 1; stack[sp++] = c - W; }
+        if (cy < H - 1 && m[c + W] && !visited[c + W]) { visited[c + W] = 1; stack[sp++] = c + W; }
+      }
+      if (pix.length >= minArea) for (const p of pix) out[p] = 1;
+    }
+    return out;
+  }
+  function sobelEdges(gray, W, H) {
+    const G = new Uint8ClampedArray(W * H);
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        const i = y * W + x;
+        const gx = gray[i - W + 1] + 2 * gray[i + 1] + gray[i + W + 1]
+                 - gray[i - W - 1] - 2 * gray[i - 1] - gray[i + W - 1];
+        const gy = gray[i + W - 1] + 2 * gray[i + W] + gray[i + W + 1]
+                 - gray[i - W - 1] - 2 * gray[i - W] - gray[i - W + 1];
+        G[i] = (Math.abs(gx) + Math.abs(gy)) >> 2;
+      }
+    }
+    return G;
+  }
+  function edgeStrengthCut(G, total) {
+    const hist = new Uint32Array(256);
+    for (let i = 0; i < G.length; i++) hist[G[i]]++;
+    let cum = 0;
+    for (let v = 255; v >= 1; v--) {
+      cum += hist[v];
+      if (cum >= total * 0.1) return clamp(v, 20, 120);
+    }
+    return 32;
+  }
+  function dimpleMask(gray, W, H, cell, zoneLo) {
+    const out = new Uint8Array(W * H);
+    const rowH = cell * 0.8660254;
+    const rMax = cell * 0.46;
+    const lo = zoneLo / 255;
+    const span = Math.max(0.05, 1 - lo);
+    for (let y = 0; y < H; y++) {
+      const row = Math.round(y / rowH);
+      const cy = row * rowH;
+      const off = row % 2 ? cell * 0.5 : 0;
+      for (let x = 0; x < W; x++) {
+        const cx = Math.round((x - off) / cell) * cell + off;
+        const d = Math.hypot(x - cx, y - cy);
+        // dots fill the whole zone, shrinking as the light rises inside it
+        const t = clamp((gray[y * W + x] / 255 - lo) / span, 0, 1);
+        const r = rMax * (1 - 0.8 * t);
+        if (d <= r) out[y * W + x] = 1;
+      }
+    }
+    return out;
+  }
+  function artistPassName(idx) {
+    const N = state.layers.length;
+    if (N === 2) return idx === 0 ? 'OUTLINE + MASS' : 'DIMPLE';
+    if (idx === 0) return 'OUTLINE';
+    if (idx === N - 1) return 'DIMPLE';
+    if (idx === 1) return 'DARK MASS';
+    return 'SHADE';
+  }
+
+  function sliceLayersArtist() {
+    const W = state.procWidth, H = state.procHeight;
+    const N = state.layers.length;
+    const T = state.layers.map(l => l.threshold);
+    const total = W * H;
+    const minArea = Math.max(12, Math.round(total * 0.00035));
+
+    // 01 — outlines: layer 1's own grade feeds edge detection
+    const oL = state.layers[0];
+    const g0 = layerGrey(oL);
+    const G = sobelEdges(g0, W, H);
+    const cut = edgeStrengthCut(G, total);
+    let outline = new Uint8Array(total);
+    for (let i = 0; i < total; i++) outline[i] = G[i] >= cut ? 1 : 0;
+    outline = dilateMask(outline, W, H);
+
+    // 02 — dark masses: closed, speckle-free patches under this pass's own cutoff
+    const mL = N === 2 ? oL : state.layers[1];
+    const gm = layerGrey(mL);
+    const massCut = N === 2 ? T[0] : T[1];
+    let mass = new Uint8Array(total);
+    for (let i = 0; i < total; i++) mass[i] = gm[i] <= massCut ? 1 : 0;
+    mass = keepLargeRegions(erodeMask(dilateMask(mass, W, H), W, H), W, H, minArea);
+
+    const stages = [];
+    if (N === 2) {
+      stages.push(orMasks(outline, mass));
+    } else {
+      stages.push(outline);
+      stages.push(mass);
+      // mid shade bands — each band's own floor / cutoff / tone / relief
+      for (let j = 2; j <= N - 2; j++) {
+        const gj = layerGrey(state.layers[j]);
+        const band = new Uint8Array(total);
+        for (let i = 0; i < total; i++) band[i] = gj[i] > state.layers[j].floor && gj[i] <= T[j] ? 1 : 0;
+        stages.push(band);
+      }
+    }
+
+    // final pass — dimple texture over the light zone, gated by this layer's own floor
+    const L = state.layers[N - 1];
+    const gl = layerGrey(L);
+    const cell = 7;
+    const zone = new Uint8Array(total);
+    for (let i = 0; i < total; i++) zone[i] = gl[i] > L.floor ? 1 : 0;
+    stages.push(andMasks(dimpleMask(gl, W, H, cell, L.floor), zone));
+
+    // per-pixel stage index (deepest stage wins) for the composite view
+    const q = new Uint8Array(total).fill(N - 1);
+    for (let l = 0; l < stages.length; l++) {
+      for (let i = 0; i < total; i++) if (stages[l][i] && q[i] === N - 1) q[i] = l;
+    }
+
+    state.quantized = q;
+    state.layerMasks = [];
+    state.coverage = [];
+    for (let l = 0; l < N; l++) {
+      let count = 0;
+      for (let i = 0; i < total; i++) if (stages[l][i]) count++;
+      state.layerMasks.push(stages[l]);
+      state.coverage.push((count / total) * 100);
+    }
+  }
+
+  function sliceLayers() {
+    if (state.dither === 'artist') return sliceLayersArtist();
+    const W = state.procWidth, H = state.procHeight;
+    const N = state.layers.length;
+    const total = W * H;
+
+    // Each layer slices its own graded grey copy — nothing leaks across layers.
+    const adj = state.layers.map(l => layerGrey(l));
+
+    const q = new Uint8Array(total).fill(N - 1);
+    state.layerMasks = [];
+    state.coverage = [];
+
+    for (let l = 0; l < N; l++) {
+      const L = state.layers[l];
+      const cut = l === N - 1 ? 255 : L.threshold;
+      const floor = l === 0 ? 0 : L.floor;
+      const g = adj[l];
+      const mask = new Uint8Array(total);
+      let count = 0;
+      for (let i = 0; i < total; i++) {
+        const v = g[i];
+        const inBand = v > floor && v <= cut;
+        if (state.etchMode === 'cumulative' ? v <= cut : inBand) { mask[i] = 1; count++; }
+        if (inBand && q[i] === N - 1) q[i] = l;
+      }
+      state.layerMasks.push(mask);
+      state.coverage.push((count / total) * 100);
+    }
+    state.quantized = q;
+  }
+
+  /* ---------------- Canvas Rendering ---------------- */
+  function renderMainCanvas() {
+    const W = state.procWidth, H = state.procHeight;
+    const img = mainCtx.createImageData(W, H);
+    const out = img.data;
+    const gray = state.gray;
+    const q = state.quantized;
+    const rgbs = state.layers.map(l => hexToRgb(l.color));
+    const splitCol = state.splitActive ? Math.floor(state.splitX * W) : -1;
+    const isSolo = state.soloIndex >= 0 && state.soloIndex < state.layers.length;
+
+    $('stageModeTitle').textContent = isSolo
+      ? `Solo B&W Stencil — PASS ${String(state.soloIndex + 1).padStart(2, '0')} (${state.etchMode})`
+      : 'Composite Color-Masked Stencil Canvas';
+
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        const p = i * 4;
+        const g = gray[i];
+        if (state.splitActive && x < splitCol) {
+          out[p] = g; out[p + 1] = g; out[p + 2] = g; out[p + 3] = 255;
+        } else if (isSolo) {
+          const v = state.layerMasks[state.soloIndex][i] ? 0 : 255;
+          out[p] = v; out[p + 1] = v; out[p + 2] = v; out[p + 3] = 255;
+        } else {
+          const lIdx = q[i];
+          const layer = state.layers[lIdx];
+          const base = state.showBase ? g : 16;
+          if (layer && layer.visible) {
+            const a = state.masterOpacity * layer.opacity;
+            const invA = 1 - a;
+            const c = rgbs[lIdx];
+            out[p] = Math.round(base * invA + c[0] * a);
+            out[p + 1] = Math.round(base * invA + c[1] * a);
+            out[p + 2] = Math.round(base * invA + c[2] * a);
+          } else {
+            out[p] = base; out[p + 1] = base; out[p + 2] = base;
+          }
+          out[p + 3] = 255;
+        }
+      }
+    }
+    mainCtx.putImageData(img, 0, 0);
+
+    if (state.splitActive) {
+      mainCtx.save();
+      mainCtx.strokeStyle = '#fafafa';
+      mainCtx.lineWidth = 2;
+      mainCtx.beginPath();
+      mainCtx.moveTo(splitCol, 0);
+      mainCtx.lineTo(splitCol, H);
+      mainCtx.stroke();
+      mainCtx.restore();
+    }
+  }
+
+  function renderSequenceStrip() {
+    const grid = $('sequenceGrid');
+    grid.innerHTML = '';
+    const W = state.procWidth, H = state.procHeight;
+
+    state.layers.forEach((layer, idx) => {
+      const card = document.createElement('div');
+      card.className = 'seq-card' + (state.soloIndex === idx ? ' solo' : '');
+      const c = document.createElement('canvas');
+      c.width = W; c.height = H;
+      const ctx = c.getContext('2d');
+      const img = ctx.createImageData(W, H);
+      const out = img.data;
+      const mask = state.layerMasks[idx];
+      const [r, g, b] = hexToRgb(layer.color);
+
+      for (let i = 0; i < W * H; i++) {
+        const p = i * 4;
+        if (mask[i]) {
+          out[p] = Math.round(r * 0.45);
+          out[p + 1] = Math.round(g * 0.45);
+          out[p + 2] = Math.round(b * 0.45);
+        } else {
+          out[p] = 248; out[p + 1] = 250; out[p + 2] = 252;
+        }
+        out[p + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+
+      card.innerHTML = `
+        <div class="seq-head">
+          <span><i class="seq-dot" style="background:${layer.color}"></i>PASS ${String(idx + 1).padStart(2, '0')}${state.dither === 'artist' ? ' · ' + artistPassName(idx) : ''}</span>
+          <span>${(state.coverage[idx] || 0).toFixed(1)}%</span>
+        </div>
+      `;
+      card.appendChild(c);
+      card.addEventListener('click', () => {
+        state.soloIndex = state.soloIndex === idx ? -1 : idx;
+        renderLayerStack();
+        renderSequenceStrip();
+        renderMainCanvas();
+      });
+      grid.appendChild(card);
+
+      if (idx < state.layers.length - 1) {
+        const repaint = !!state.repaintBetween[idx];
+        const btn = document.createElement('button');
+        btn.className = 'bridge-btn' + (repaint ? ' repaint' : '');
+        btn.textContent = repaint ? 'REPAINT / RE-MASK' : 'KEEP MASK';
+        btn.title = 'Toggle between repainting/re-masking or keeping existing mask';
+        btn.addEventListener('click', () => {
+          state.repaintBetween[idx] = !state.repaintBetween[idx];
+          renderSequenceStrip();
+          renderTutorial();
+        });
+        grid.appendChild(btn);
+      }
+    });
+  }
+
+  function renderHistogram() {
+    const W = histCanvas.width, H = histCanvas.height;
+    histCtx.clearRect(0, 0, W, H);
+    histCtx.fillStyle = '#09090b';
+    histCtx.fillRect(0, 0, W, H);
+
+    let max = 1;
+    for (let i = 0; i < 256; i++) if (state.histogram[i] > max) max = state.histogram[i];
+    for (let i = 0; i < 256; i++) {
+      const h = (state.histogram[i] / max) * (H - 14);
+      histCtx.fillStyle = '#52525b';
+      histCtx.fillRect((i / 255) * W, H - h, Math.ceil(W / 256), h);
+    }
+
+    state.layers.forEach((layer, idx) => {
+      if (idx === state.layers.length - 1) return;
+      const x = (layer.threshold / 255) * W;
+      histCtx.strokeStyle = layer.color;
+      histCtx.lineWidth = 2;
+      histCtx.beginPath();
+      histCtx.moveTo(x, 0); histCtx.lineTo(x, H);
+      histCtx.stroke();
+      histCtx.fillStyle = layer.color;
+      histCtx.beginPath();
+      histCtx.arc(x, 9, 4.5, 0, Math.PI * 2);
+      histCtx.fill();
+    });
+  }
+
+  function renderLayerStack() {
+    const list = $('layerList');
+    list.innerHTML = '';
+    const isArtist = state.dither === 'artist';
+    state.layers.forEach((layer, idx) => {
+      const N = state.layers.length;
+      const isLast = idx === N - 1;
+      const isSolo = state.soloIndex === idx;
+      // Artist passes use their own knobs: outline = tone/relief only, mass = cutoff,
+      // shades = floor+cutoff, dimple = floor. Every slider feeds just this layer.
+      const showCut = isArtist
+        ? ((idx === 0 && N === 2) || (idx > 0 && !isLast))
+        : !isLast;
+      const showFloor = isArtist
+        ? (idx === 0 ? false : (idx === 1 && N >= 3 ? false : true))
+        : idx !== 0;
+      const item = document.createElement('div');
+      item.className = 'layer-item' + (isSolo ? ' solo' : '') + (layer.graded ? ' graded' : '');
+      item.innerHTML = `
+        <div class="layer-top">
+          <input type="color" class="layer-swatch" value="${layer.color}" data-color="${idx}" />
+          <span class="layer-name">L${idx + 1}</span>
+          <span class="layer-meta">≤${layer.threshold} · ${(state.coverage[idx] || 0).toFixed(1)}%</span>
+          <button class="icon-btn ${isSolo ? 'active' : ''}" data-solo="${idx}">B&amp;W</button>
+          <button class="icon-btn ${layer.graded ? 'active' : ''}" data-grade="${idx}" title="Per-layer tone &amp; relief">Grade</button>
+          <button class="icon-btn ${layer.visible ? '' : 'off'}" data-vis="${idx}">${layer.visible ? '👁' : '✕'}</button>
+          <button class="icon-btn" data-dl="${idx}">↓</button>
+        </div>
+        ${showCut ? `<div class="ctrl"><div class="ctrl-row"><label>Cutoff</label><span class="val">${layer.threshold}</span></div><input type="range" min="1" max="254" value="${layer.threshold}" data-thresh="${idx}" /></div>` : ''}
+        ${showFloor ? `<div class="ctrl"><div class="ctrl-row"><label>Floor</label><span class="val">${layer.floor}</span></div><input type="range" min="0" max="254" value="${layer.floor}" data-floor="${idx}" /></div>` : ''}
+        <div class="layer-grade">
+          <div class="ctrl"><div class="ctrl-row"><label>Brightness</label><span class="val">${layer.grade.brightness}</span></div><input type="range" min="-100" max="100" value="${layer.grade.brightness}" data-b="${idx}" /></div>
+          <div class="ctrl"><div class="ctrl-row"><label>Contrast</label><span class="val">${layer.grade.contrast}</span></div><input type="range" min="-100" max="100" value="${layer.grade.contrast}" data-c="${idx}" /></div>
+          <div class="ctrl"><div class="ctrl-row"><label>Gamma</label><span class="val">${layer.grade.gamma.toFixed(2)}</span></div><input type="range" min="0.25" max="2.5" step="0.05" value="${layer.grade.gamma}" data-g="${idx}" /></div>
+          <div class="ctrl"><div class="ctrl-row"><label>Edge Detail</label><span class="val">${layer.grade.edge}%</span></div><input type="range" min="0" max="100" step="5" value="${layer.grade.edge}" data-e="${idx}" /></div>
+          <div class="ctrl"><div class="ctrl-row"><label>Smoothing</label><span class="val">${layer.grade.smooth.toFixed(1)} px</span></div><input type="range" min="0" max="4" step="0.5" value="${layer.grade.smooth}" data-s="${idx}" /></div>
+          <label class="check-row"><span>Invert This Layer</span><input type="checkbox" data-inv="${idx}" ${layer.grade.invert ? 'checked' : ''} /></label>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-row"><label>Opacity</label><span class="val">${Math.round(layer.opacity * 100)}%</span></div>
+          <input type="range" min="0" max="100" value="${Math.round(layer.opacity * 100)}" data-op="${idx}" />
+        </div>
+      `;
+      list.appendChild(item);
+    });
+
+    list.querySelectorAll('[data-color]').forEach(el => el.addEventListener('input', e => {
+      state.layers[Number(e.target.dataset.color)].color = e.target.value;
+      renderMainCanvas(); renderSequenceStrip(); renderHistogram(); buildSvg();
+    }));
+    list.querySelectorAll('[data-solo]').forEach(el => el.addEventListener('click', e => {
+      const i = Number(e.currentTarget.dataset.solo);
+      state.soloIndex = state.soloIndex === i ? -1 : i;
+      renderLayerStack(); renderSequenceStrip(); renderMainCanvas();
+    }));
+    list.querySelectorAll('[data-vis]').forEach(el => el.addEventListener('click', e => {
+      const i = Number(e.currentTarget.dataset.vis);
+      state.layers[i].visible = !state.layers[i].visible;
+      renderLayerStack(); renderMainCanvas(); buildSvg();
+    }));
+    list.querySelectorAll('[data-dl]').forEach(el => el.addEventListener('click', e => exportSingleLayerPng(Number(e.currentTarget.dataset.dl))));
+    list.querySelectorAll('[data-thresh]').forEach(el => el.addEventListener('input', e => {
+      const i = Number(e.target.dataset.thresh);
+      state.layers[i].threshold = clamp(Number(e.target.value), 1, 254);
+      debouncedPipeline(true);
+    }));
+    list.querySelectorAll('[data-floor]').forEach(el => el.addEventListener('input', e => {
+      const i = Number(e.target.dataset.floor);
+      state.layers[i].floor = clamp(Number(e.target.value), 0, 254);
+      debouncedPipeline(true);
+    }));
+    list.querySelectorAll('[data-grade]').forEach(el => el.addEventListener('click', e => {
+      const i = Number(e.currentTarget.dataset.grade);
+      state.layers[i].graded = !state.layers[i].graded;
+      e.currentTarget.classList.toggle('active', state.layers[i].graded);
+      e.currentTarget.closest('.layer-item').classList.toggle('graded');
+    }));
+    const bindGrade = (attr, key, fmt) => {
+      list.querySelectorAll('[' + attr + ']').forEach(el => el.addEventListener('input', e => {
+        const layer = state.layers[Number(e.target.dataset[attr.slice(5)])];
+        layer.grade[key] = Number(e.target.value);
+        const valEl = e.target.parentElement.querySelector('.val');
+        if (valEl) valEl.textContent = fmt(layer.grade[key]);
+        debouncedPipeline(false);
+      }));
+    };
+    bindGrade('data-b', 'brightness', v => String(v));
+    bindGrade('data-c', 'contrast', v => String(v));
+    bindGrade('data-g', 'gamma', v => v.toFixed(2));
+    bindGrade('data-e', 'edge', v => v + '%');
+    bindGrade('data-s', 'smooth', v => v.toFixed(1) + ' px');
+    list.querySelectorAll('[data-inv]').forEach(el => el.addEventListener('change', e => {
+      state.layers[Number(e.target.dataset.inv)].grade.invert = e.target.checked;
+      debouncedPipeline(false);
+    }));
+    list.querySelectorAll('[data-op]').forEach(el => el.addEventListener('input', e => {
+      const i = Number(e.target.dataset.op);
+      state.layers[i].opacity = Number(e.target.value) / 100;
+      renderMainCanvas();
+    }));
+  }
+
+  function renderTutorial() {
+    const list = $('tutorialList');
+    const steps = [];
+    steps.push({ repaint: false, text: `<strong>PREP:</strong> Degrease metal, apply etch resist, register stencil with ${state.dither}.` });
+    state.layers.forEach((layer, idx) => {
+      const depth = idx === 0 ? 'DEEPEST' : idx === state.layers.length - 1 ? 'SHALLOWEST' : 'MID';
+      const isArtist = state.dither === 'artist';
+      const label = isArtist ? artistPassName(idx) : depth;
+      const craft = isArtist ? ARTIST_CRAFT[artistPassName(idx)] : '';
+      steps.push({
+        repaint: false,
+        text: `<strong>PASS ${String(idx + 1).padStart(2, '0')} (${label}):</strong> ${craft}Ablate ${layer.color} (${(state.coverage[idx] || 0).toFixed(1)}% density, ${state.etchMode}).`
+      });
+      if (idx < state.layers.length - 1) {
+        const repaint = !!state.repaintBetween[idx];
+        steps.push({
+          repaint,
+          text: repaint
+            ? `<strong>REPAINT / RE-MASK:</strong> Strip resist, clean oxide, re-apply fresh mask before PASS ${String(idx + 2).padStart(2, '0')}.`
+            : `<strong>KEEP MASK:</strong> Leave existing resist in place and step power/time for PASS ${String(idx + 2).padStart(2, '0')}.`
+        });
+      }
+    });
+    $('stepCountBadge').textContent = `${steps.length} steps`;
+    list.innerHTML = steps.map(s => `<div class="tut-step ${s.repaint ? 'repaint' : ''}">${s.text}</div>`).join('');
+  }
+
+  /* ---------------- Tab 2: SVG & Hatch Engine ---------------- */
+  function traceLayerContours(mask, W, H, simplify, minArea) {
+    const step = Math.max(1, Math.round(Math.max(W, H) / 220));
+    const gw = Math.ceil(W / step), gh = Math.ceil(H / step);
+    const grid = new Uint8Array(gw * gh);
+    for (let y = 0; y < gh; y++) {
+      for (let x = 0; x < gw; x++) {
+        grid[y * gw + x] = mask[Math.min(H - 1, y * step) * W + Math.min(W - 1, x * step)];
+      }
+    }
+
+    const adj = new Map();
+    const key = (x, y) => `${x},${y}`;
+    const addEdge = (x1, y1, x2, y2) => {
+      const k = key(x1, y1);
+      if (!adj.has(k)) adj.set(k, []);
+      adj.get(k).push([x2, y2]);
+    };
+
+    for (let y = 0; y < gh; y++) {
+      for (let x = 0; x < gw; x++) {
+        if (!grid[y * gw + x]) continue;
+        if (y === 0 || !grid[(y - 1) * gw + x]) addEdge(x, y, x + 1, y);
+        if (x === gw - 1 || !grid[y * gw + x + 1]) addEdge(x + 1, y, x + 1, y + 1);
+        if (y === gh - 1 || !grid[(y + 1) * gw + x]) addEdge(x + 1, y + 1, x, y + 1);
+        if (x === 0 || !grid[y * gw + x - 1]) addEdge(x, y + 1, x, y);
+      }
+    }
+
+    const paths = [];
+    for (const [startKey, nexts] of adj.entries()) {
+      while (nexts.length > 0) {
+        const [sx, sy] = startKey.split(',').map(Number);
+        const pts = [[sx * step, sy * step]];
+        let [cx, cy] = nexts.pop();
+        pts.push([cx * step, cy * step]);
+        let guard = 0;
+        while ((cx !== sx || cy !== sy) && guard++ < 20000) {
+          const arr = adj.get(key(cx, cy));
+          if (!arr || !arr.length) break;
+          [cx, cy] = arr.pop();
+          pts.push([cx * step, cy * step]);
+        }
+        if (pts.length >= 4) {
+          let area = 0;
+          for (let i = 0; i < pts.length; i++) {
+            const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length];
+            area += x1 * y2 - x2 * y1;
+          }
+          area = Math.abs(area) * 0.5;
+          if (area < minArea) continue;
+          const sampled = pts.filter((_, i) => i % Math.max(1, Math.round(simplify)) === 0 || i === pts.length - 1);
+          paths.push(`M${sampled[0][0]},${sampled[0][1]}` + sampled.slice(1).map(p => `L${p[0]},${p[1]}`).join('') + 'Z');
+        }
+      }
+    }
+    return paths;
+  }
+
+  function generateHatchLines(mask, W, H, pattern, spacing) {
+    if (pattern === 'none') return [];
+    const lines = [];
+    const angles = pattern === 'cross' ? [0, 90] : pattern === 'zigzag' ? [45] : [Number(pattern)];
+    for (const deg of angles) {
+      const rad = (deg * Math.PI) / 180;
+      const cos = Math.cos(rad), sin = Math.sin(rad);
+      const diag = Math.hypot(W, H);
+      for (let d = -diag; d <= diag; d += spacing) {
+        let segStart = null;
+        let dir = 1;
+        for (let t = -diag; t <= diag; t += 4) {
+          const x = Math.round(W / 2 + cos * t - sin * d);
+          const y = Math.round(H / 2 + sin * t + cos * d);
+          const inside = x >= 0 && x < W && y >= 0 && y < H && mask[y * W + x];
+          if (inside && !segStart) segStart = [x, y];
+          else if (!inside && segStart) {
+            const prevT = t - 4;
+            const px = Math.round(W / 2 + cos * prevT - sin * d);
+            const py = Math.round(H / 2 + sin * prevT + cos * d);
+            if (pattern === 'zigzag') {
+              const midX = Math.round((segStart[0] + px) / 2);
+              const midY = Math.round((segStart[1] + py) / 2 + dir * spacing * 0.45);
+              lines.push(`M${segStart[0]},${segStart[1]} L${midX},${midY} L${px},${py}`);
+              dir *= -1;
+            } else {
+              lines.push(`M${segStart[0]},${segStart[1]} L${px},${py}`);
+            }
+            segStart = null;
+          }
+        }
+      }
+    }
+    return lines;
+  }
+
+  function buildSvg() {
+    const W = state.procWidth, H = state.procHeight;
+    const { traceMode, simplify, minArea, preserveHoles, hatchPattern, hatchSpacing, stroke, crosshairs, border } = state.svg;
+    let pathCount = 0, hatchCount = 0;
+    let groups = '';
+    let dxf = '0\nSECTION\n2\nENTITIES\n';
+
+    state.layers.forEach((layer, idx) => {
+      if (!layer.visible) return;
+      const mask = state.layerMasks[idx];
+      const paths = traceLayerContours(mask, W, H, simplify, minArea);
+      const hatches = generateHatchLines(mask, W, H, hatchPattern, hatchSpacing);
+      pathCount += paths.length;
+      hatchCount += hatches.length;
+
+      const fillAttr = traceMode === 'edge' ? 'none' : layer.color;
+      const fillRule = preserveHoles ? 'evenodd' : 'nonzero';
+      groups += `<g id="LAYER_${String(idx + 1).padStart(2, '0')}" stroke="${layer.color}" stroke-width="${stroke}" fill="${fillAttr}" fill-rule="${fillRule}">`;
+      paths.forEach(d => {
+        groups += `<path d="${d}" />`;
+        const coords = [...d.matchAll(/(-?\d+),(-?\d+)/g)].map(m => [Number(m[1]), Number(m[2])]);
+        if (coords.length > 1) {
+          dxf += `0\nLWPOLYLINE\n8\nL${idx + 1}\n90\n${coords.length}\n70\n1\n`;
+          coords.forEach(([x, y]) => { dxf += `10\n${x}\n20\n${H - y}\n`; });
+        }
+      });
+      if (hatches.length) {
+        groups += `<g fill="none" stroke="${layer.color}" stroke-width="${Math.max(0.35, stroke * 0.65)}">`;
+        hatches.forEach(d => { groups += `<path d="${d}" />`; });
+        groups += `</g>`;
+      }
+      groups += `</g>`;
+    });
+
+    if (border) {
+      groups += `<rect x="2" y="2" width="${W - 4}" height="${H - 4}" fill="none" stroke="#94a3b8" stroke-width="1" />`;
+    }
+    if (crosshairs) {
+      const ch = [[14, 14], [W - 14, 14], [14, H - 14], [W - 14, H - 14]];
+      groups += `<g stroke="#38bdf8" stroke-width="1">` + ch.map(([x, y]) => `<path d="M${x - 8},${y}H${x + 8}M${x},${y - 8}V${y + 8}" />`).join('') + `</g>`;
+    }
+
+    dxf += '0\nENDSEC\n0\nEOF\n';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${groups}</svg>`;
+    state.svg.markup = svg;
+    state.svg.dxf = dxf;
+    state.svg.stats = { paths: pathCount, hatches: hatchCount };
+
+    $('svgHost').innerHTML = svg;
+    $('svgStats').textContent = `Paths: ${pathCount} · Hatch Lines: ${hatchCount}`;
+    renderSvgPills();
+    applySvgTransform();
+  }
+
+  function renderSvgPills() {
+    const box = $('svgLayerPills');
+    box.innerHTML = '';
+    state.layers.forEach((l, i) => {
+      const pill = document.createElement('button');
+      pill.className = 'svg-pill' + (l.visible ? '' : ' off');
+      pill.innerHTML = `<i class="seq-dot" style="background:${l.color}"></i>L${i + 1}`;
+      pill.addEventListener('click', () => {
+        l.visible = !l.visible;
+        renderLayerStack(); renderMainCanvas(); buildSvg();
+      });
+      box.appendChild(pill);
+    });
+  }
+
+  function applySvgTransform() {
+    $('svgHost').style.transform = `translate(${state.svg.panX}px, ${state.svg.panY}px) scale(${state.svg.zoom})`;
+    $('svgZoomBadge').textContent = `${Math.round(state.svg.zoom * 100)}%`;
+  }
+
+  function applyCanvasTransform() {
+    mainCanvas.style.transform = `translate(${state.canvasView.panX}px, ${state.canvasView.panY}px) scale(${state.canvasView.zoom})`;
+    $('canvasZoomBadge').textContent = `${Math.round(state.canvasView.zoom * 100)}%`;
+  }
+
+  /* ---------------- Exports ---------------- */
+  function exportSingleLayerPng(idx) {
+    const W = state.procWidth, H = state.procHeight;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const ctx = c.getContext('2d');
+    const img = ctx.createImageData(W, H);
+    const mask = state.layerMasks[idx];
+    for (let i = 0; i < W * H; i++) {
+      const v = mask[i] ? 0 : 255;
+      img.data[i * 4] = v; img.data[i * 4 + 1] = v; img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    c.toBlob(blob => blob && downloadBlob(blob, `EtchStack_L${idx + 1}_${state.etchMode}.png`));
+  }
+
+  function runPipeline(rebuildStack = false) {
+    syncRepaintArray();
+    computeGrayscale();
+    sliceLayers();
+    renderMainCanvas();
+    renderSequenceStrip();
+    renderHistogram();
+    renderTutorial();
+    $('statusDims').textContent = `${state.procWidth} × ${state.procHeight} px · ${state.layers.length} Layers`;
+    if (rebuildStack) renderLayerStack();
+    if ($('view-svg').classList.contains('active')) buildSvg();
+  }
+  const debouncedPipeline = debounce((r = false) => runPipeline(r), 30);
+
+  /* ---------------- Events ---------------- */
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+      btn.classList.add('active');
+      $(`view-${btn.dataset.tab}`).classList.add('active');
+      if (btn.dataset.tab === 'svg') buildSvg();
+    });
+  });
+
+  $('fileInput').addEventListener('change', e => { if (e.target.files[0]) loadImageFile(e.target.files[0]); e.target.value = ''; });
+  $('loadSampleBtn').addEventListener('click', generateSampleImage);
+
+  window.addEventListener('dragover', e => { e.preventDefault(); $('dropOverlay').classList.add('show'); });
+  window.addEventListener('dragleave', e => { if (e.relatedTarget === null) $('dropOverlay').classList.remove('show'); });
+  window.addEventListener('drop', e => { e.preventDefault(); $('dropOverlay').classList.remove('show'); if (e.dataTransfer.files[0]) loadImageFile(e.dataTransfer.files[0]); });
+
+  const bindRange = (id, labelId, fmt, key) => {
+    $(id).addEventListener('input', e => {
+      state[key] = Number(e.target.value);
+      $(labelId).textContent = fmt(state[key]);
+      debouncedPipeline(true);
+    });
+  };
+  bindRange('brightness', 'brightnessVal', v => v, 'brightness');
+  bindRange('contrast', 'contrastVal', v => v, 'contrast');
+  bindRange('gamma', 'gammaVal', v => v.toFixed(2), 'gamma');
+  bindRange('edgeBoost', 'edgeBoostVal', v => `${v}%`, 'edgeBoost');
+  bindRange('blur', 'blurVal', v => `${v.toFixed(1)} px`, 'blur');
+
+  $('invertToggle').addEventListener('change', e => { state.invert = e.target.checked; runPipeline(true); });
+  $('showBaseToggle').addEventListener('change', e => { state.showBase = e.target.checked; renderMainCanvas(); });
+  function syncModeUi() {
+    const artist = state.dither === 'artist';
+    $('modeCumulative').disabled = artist;
+    $('modeIsolated').disabled = artist;
+    $('modeBadge').textContent = artist
+      ? 'Per-pass'
+      : (state.etchMode === 'cumulative' ? 'Cumulative' : 'Isolated');
+  }
+
+  $('ditherSelect').addEventListener('change', e => {
+    state.dither = e.target.value;
+    $('ditherBadge').textContent = e.target.selectedOptions[0].text.split(' ')[0];
+    $('ditherNote').textContent = DITHER_NOTES[state.dither] || '';
+    syncModeUi();
+    runPipeline(true);
+  });
+
+  $('seedLayersBtn').addEventListener('click', () => {
+    state.layers.forEach(l => {
+      l.grade = { brightness: state.brightness, contrast: state.contrast, gamma: state.gamma, edge: state.edgeBoost, smooth: state.blur, invert: state.invert };
+    });
+    runPipeline(true);
+  });
+  $('detailSel').addEventListener('change', e => {
+    state.detailCap = Number(e.target.value);
+    syncDimensions();
+    runPipeline(true);
+  });
+
+  $('resetToneBtn').addEventListener('click', () => {
+    state.brightness = 0; state.contrast = 18; state.gamma = 1.0; state.edgeBoost = 0; state.blur = 0; state.invert = false;
+    $('brightness').value = 0; $('brightnessVal').textContent = '0';
+    $('contrast').value = 18; $('contrastVal').textContent = '18';
+    $('gamma').value = 1.0; $('gammaVal').textContent = '1.00';
+    $('edgeBoost').value = 0; $('edgeBoostVal').textContent = '0%';
+    $('blur').value = 0; $('blurVal').textContent = '0.0 px';
+    $('invertToggle').checked = false;
+    runPipeline(true);
+  });
+
+  function setLayerCount(count) {
+    count = clamp(count, 2, 8);
+    state.layers = Array.from({ length: count }, (_, i) => ({
+      id: i + 1,
+      threshold: i === count - 1 ? 255 : Math.round(((i + 1) / count) * 255),
+      floor: i === 0 ? 0 : Math.round((i / count) * 255),
+      graded: false,
+      grade: { brightness: 0, contrast: 18, gamma: 1, edge: 0, smooth: 0, invert: false },
+      color: LIGHTBURN_COLORS[i % LIGHTBURN_COLORS.length],
+      visible: true,
+      opacity: 1.0
+    }));
+    state.soloIndex = -1;
+    document.querySelectorAll('#layerPresets button').forEach(b => b.classList.toggle('active', Number(b.dataset.preset) === count));
+    runPipeline(true);
+  }
+  document.querySelectorAll('#layerPresets button').forEach(b => b.addEventListener('click', () => setLayerCount(Number(b.dataset.preset))));
+  $('addLayerBtn').addEventListener('click', () => setLayerCount(state.layers.length + 1));
+  $('removeLayerBtn').addEventListener('click', () => setLayerCount(state.layers.length - 1));
+
+  $('modeCumulative').addEventListener('click', () => {
+    state.etchMode = 'cumulative'; $('modeCumulative').classList.add('active'); $('modeIsolated').classList.remove('active');
+    $('modeBadge').textContent = 'Cumulative'; runPipeline(true);
+  });
+  $('modeIsolated').addEventListener('click', () => {
+    state.etchMode = 'isolated'; $('modeIsolated').classList.add('active'); $('modeCumulative').classList.remove('active');
+    $('modeBadge').textContent = 'Isolated'; runPipeline(true);
+  });
+
+  $('masterOpacity').addEventListener('input', e => {
+    state.masterOpacity = Number(e.target.value) / 100;
+    $('masterOpacityVal').textContent = `${e.target.value}%`;
+    renderMainCanvas();
+  });
+
+  // Histogram drag
+  let dragThreshIdx = -1;
+  histCanvas.addEventListener('mousedown', e => {
+    const r = histCanvas.getBoundingClientRect();
+    const xVal = ((e.clientX - r.left) / r.width) * 255;
+    let best = -1, bestDist = 14;
+    for (let i = 0; i < state.layers.length - 1; i++) {
+      const d = Math.abs(state.layers[i].threshold - xVal);
+      if (d < bestDist) { bestDist = d; best = i; }
+    }
+    dragThreshIdx = best;
+  });
+  window.addEventListener('mouseup', () => { dragThreshIdx = -1; });
+  window.addEventListener('mousemove', e => {
+    if (dragThreshIdx < 0) return;
+    const r = histCanvas.getBoundingClientRect();
+    const xVal = Math.round(clamp(((e.clientX - r.left) / r.width) * 255, 1, 254));
+    const minV = 1;
+    const maxV = 254;
+    state.layers[dragThreshIdx].threshold = clamp(xVal, minV, maxV);
+    debouncedPipeline(true);
+  });
+
+  // Shift-scrub split
+  mainCanvas.addEventListener('mousemove', e => {
+    if (e.shiftKey) {
+      const r = mainCanvas.getBoundingClientRect();
+      state.splitActive = true;
+      state.splitX = clamp((e.clientX - r.left) / r.width, 0, 1);
+      renderMainCanvas();
+    } else if (state.splitActive) {
+      state.splitActive = false; renderMainCanvas();
+    }
+  });
+  mainCanvas.addEventListener('mouseleave', () => { state.splitActive = false; renderMainCanvas(); });
+
+  // Exports
+  $('exportCompositeBtn').addEventListener('click', () => mainCanvas.toBlob(b => b && downloadBlob(b, `EtchStack_Composite_${state.layers.length}L.png`)));
+  $('exportAllPngBtn').addEventListener('click', () => state.layers.forEach((_, i) => setTimeout(() => exportSingleLayerPng(i), i * 200)));
+  $('exportSvgBtn').addEventListener('click', () => { buildSvg(); downloadBlob(new Blob([state.svg.markup], { type: 'image/svg+xml' }), `EtchStack_LightBurn_${state.layers.length}L.svg`); });
+  $('copySummaryBtn').addEventListener('click', () => {
+    const lines = state.layers.map((l, i) => `PASS ${String(i + 1).padStart(2, '0')} (${l.color}, ≤${l.threshold}, ${(state.coverage[i] || 0).toFixed(1)}%)` + (i < state.layers.length - 1 ? ` -> ${state.repaintBetween[i] ? 'REPAINT/RE-MASK' : 'KEEP MASK'}` : ''));
+    const text = `EtchStack v2.1 | Dither: ${state.dither} | Mode: ${state.etchMode}\n` + lines.join('\n');
+    const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); showToast('Copied etch sequence summary'); } catch (_) { showToast('Copy unavailable'); }
+    ta.remove();
+  });
+
+  // Tab 2 controls
+  $('svgTraceMode').addEventListener('change', e => { state.svg.traceMode = e.target.value; buildSvg(); });
+  $('svgSimplify').addEventListener('input', e => { state.svg.simplify = Number(e.target.value); $('svgSimplifyVal').textContent = state.svg.simplify.toFixed(2); buildSvg(); });
+  $('svgMinArea').addEventListener('input', e => { state.svg.minArea = Number(e.target.value); $('svgMinAreaVal').textContent = `${state.svg.minArea} px²`; buildSvg(); });
+  $('svgPreserveHoles').addEventListener('change', e => { state.svg.preserveHoles = e.target.checked; buildSvg(); });
+  $('hatchPattern').addEventListener('change', e => { state.svg.hatchPattern = e.target.value; buildSvg(); });
+  $('hatchSpacing').addEventListener('input', e => { state.svg.hatchSpacing = Number(e.target.value); $('hatchSpacingVal').textContent = `${state.svg.hatchSpacing} px`; buildSvg(); });
+  $('svgStroke').addEventListener('input', e => { state.svg.stroke = Number(e.target.value); $('svgStrokeVal').textContent = state.svg.stroke.toFixed(2); buildSvg(); });
+  $('svgCrosshairs').addEventListener('change', e => { state.svg.crosshairs = e.target.checked; buildSvg(); });
+  $('svgBorder').addEventListener('change', e => { state.svg.border = e.target.checked; buildSvg(); });
+  $('svgRebuildBtn').addEventListener('click', buildSvg);
+  $('svgExportBtn').addEventListener('click', () => { buildSvg(); downloadBlob(new Blob([state.svg.markup], { type: 'image/svg+xml' }), `EtchStack_Vector_${state.layers.length}L.svg`); });
+  $('svgExportDxfBtn').addEventListener('click', () => { buildSvg(); downloadBlob(new Blob([state.svg.dxf], { type: 'application/dxf' }), `EtchStack_Vector_${state.layers.length}L.dxf`); });
+
+  const vp = $('svgViewport');
+  let svgDrag = false, sx = 0, sy = 0;
+  vp.addEventListener('wheel', e => {
+    e.preventDefault();
+    state.svg.zoom = clamp(state.svg.zoom * (e.deltaY < 0 ? 1.12 : 0.89), 0.25, 6);
+    applySvgTransform();
+  }, { passive: false });
+  vp.addEventListener('mousedown', e => { svgDrag = true; sx = e.clientX - state.svg.panX; sy = e.clientY - state.svg.panY; vp.classList.add('dragging'); });
+  window.addEventListener('mouseup', () => { svgDrag = false; vp.classList.remove('dragging'); });
+  window.addEventListener('mousemove', e => { if (!svgDrag) return; state.svg.panX = e.clientX - sx; state.svg.panY = e.clientY - sy; applySvgTransform(); });
+  $('svgZoomIn').addEventListener('click', () => { state.svg.zoom = clamp(state.svg.zoom * 1.2, 0.25, 6); applySvgTransform(); });
+  $('svgZoomOut').addEventListener('click', () => { state.svg.zoom = clamp(state.svg.zoom / 1.2, 0.25, 6); applySvgTransform(); });
+  $('svgZoomReset').addEventListener('click', () => { state.svg.zoom = 1; state.svg.panX = 0; state.svg.panY = 0; applySvgTransform(); });
+
+  // Tab 1 canvas viewport: drag to pan, wheel to zoom (same interaction as the SVG viewport)
+  const cvp = $('canvasStage');
+  let cvDrag = false, cvSx = 0, cvSy = 0;
+  cvp.addEventListener('wheel', e => {
+    e.preventDefault();
+    state.canvasView.zoom = clamp(state.canvasView.zoom * (e.deltaY < 0 ? 1.12 : 0.89), 0.25, 6);
+    applyCanvasTransform();
+  }, { passive: false });
+  cvp.addEventListener('mousedown', e => {
+    if (e.shiftKey) return; // Shift stays reserved for the original-vs-stencil scrub
+    cvDrag = true; cvSx = e.clientX - state.canvasView.panX; cvSy = e.clientY - state.canvasView.panY;
+    cvp.classList.add('dragging');
+  });
+  window.addEventListener('mouseup', () => { cvDrag = false; cvp.classList.remove('dragging'); });
+  window.addEventListener('mousemove', e => {
+    if (!cvDrag) return;
+    state.canvasView.panX = e.clientX - cvSx;
+    state.canvasView.panY = e.clientY - cvSy;
+    applyCanvasTransform();
+  });
+  $('canvasZoomIn').addEventListener('click', () => { state.canvasView.zoom = clamp(state.canvasView.zoom * 1.2, 0.25, 6); applyCanvasTransform(); });
+  $('canvasZoomOut').addEventListener('click', () => { state.canvasView.zoom = clamp(state.canvasView.zoom / 1.2, 0.25, 6); applyCanvasTransform(); });
+  $('canvasZoomFit').addEventListener('click', () => { state.canvasView.zoom = 1; state.canvasView.panX = 0; state.canvasView.panY = 0; applyCanvasTransform(); });
+
+  generateSampleImage();
+})();
+</script>
+</body>
+</html>

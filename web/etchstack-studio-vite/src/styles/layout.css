@@ -1,0 +1,391 @@
+/* App shell: topbar, brand, tabs, views, workbench, sidebars, cards, stage, status —
+   source lines 42–128, 164–217 (card parts), 361–434, 522–534. */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  width: 100vw;
+}
+
+/* Header */
+header.topbar {
+  height: 52px;
+  background: var(--bg-1);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.brand-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: linear-gradient(145deg, #3f3f46 0%, #1b1b20 100%);
+  border: 1px solid rgba(250, 250, 250, 0.10);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+}
+.brand-title {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-0);
+  white-space: nowrap;
+}
+.brand-sub {
+  font-size: 10px;
+  color: var(--text-2);
+  font-family: var(--mono);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--bg-0);
+  padding: 3px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+
+.tab-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-1);
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: 0.15s ease;
+  white-space: nowrap;
+}
+.tab-btn:hover { color: var(--text-0); background: var(--bg-3); }
+.tab-btn:active { background: var(--bg-2); }
+.tab-btn.active {
+  background: #232329;
+  color: var(--text-0);
+  box-shadow: inset 0 0 0 1px rgba(250, 250, 250, 0.14);
+}
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* Views */
+.view {
+  flex: 1;
+  min-height: 0;
+  display: none;
+  overflow: hidden;
+}
+.view.active { display: flex; }
+
+/* Workbench 3-Column Layout */
+.workbench {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  width: 100%;
+  overflow: hidden;
+}
+
+aside.sidebar {
+  width: 286px;
+  flex-shrink: 0;
+  background: var(--bg-1);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+  padding: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+aside.sidebar.right {
+  width: 320px;
+  border-right: none;
+  border-left: 1px solid var(--border);
+}
+
+/* Topbar icon toggles for the collapsible sidebars (D-16). */
+.icon-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.icon-btn:hover { color: var(--text-0); background: var(--bg-3); }
+.icon-btn[aria-pressed="false"] { opacity: 0.55; }
+.icon-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.icon-btn svg { display: block; }
+
+/* Collapsed state: width 0 beats the ≤1024px stacked rule (higher specificity),
+   so panels collapse on phones too. Content clips via overflow: hidden. */
+aside.sidebar { transition: width 0.18s ease, padding 0.18s ease; }
+@media (prefers-reduced-motion: reduce) {
+  aside.sidebar { transition: none; }
+}
+.app.no-left aside.sidebar:not(.right),
+.app.no-right aside.sidebar.right {
+  width: 0;
+  padding: 0;
+  border: none;
+  overflow: hidden;
+}
+
+.card {
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.card-title {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-1);
+}
+
+/* Center Scrollable CAD Workspace */
+main.stage-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(circle at 50% 18%, rgba(250, 250, 250, 0.03), transparent 55%),
+    var(--bg-0);
+  overflow: hidden;
+}
+
+.stage-bar {
+  height: 36px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.stage-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-1);
+}
+.split-hint {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-2);
+}
+
+.stage-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.canvas-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 380px;
+  padding: 18px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  background-color: var(--bg-1);
+  background-image:
+    linear-gradient(45deg, #0a0a0a 25%, transparent 25%),
+    linear-gradient(-45deg, #0a0a0a 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #0a0a0a 75%),
+    linear-gradient(-45deg, transparent 75%, #0a0a0a 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+/* While the user has an explicit stage height (resize handle dragged), the stage
+   must not flex-shrink inside .stage-scroll or the height is silently eaten;
+   the default (untouched) layout keeps the source's shrink-to-fit behaviour. */
+.canvas-stage.resized {
+  flex-shrink: 0;
+}
+
+/* Depth column beside the stencil canvas (D-18): slim flex sibling that
+   stretches to the row height; stacks under the canvas on phones. The D-15
+   handle still resizes .canvas-stage inside the row — the column just follows. */
+.stage-row {
+  display: flex;
+  gap: 16px;
+  align-items: stretch;
+  min-width: 0;
+}
+.stage-row > .canvas-stage {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.depth-column {
+  flex: 0 0 300px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* Collapsed via the card-head toggle: the stencil canvas reclaims the row */
+.depth-column.collapsed {
+  display: none;
+}
+.depth-column .card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.depth-canvas-wrap {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-0);
+  overflow: hidden;
+}
+.depth-canvas-wrap canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.depth-status {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-2);
+  min-height: 32px;
+}
+.depth-actions {
+  display: flex;
+  gap: 6px;
+}
+.depth-actions .ctrl-select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.depth-export {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+/* Weights download row (D-19): only shown when local weights are missing */
+.depth-weights {
+  display: flex;
+}
+.depth-weights[hidden] {
+  display: none;
+}
+.depth-weights .btn {
+  flex: 1 1 auto;
+}
+
+/* Canvas-stage resize handle (D-15): pull down for a taller canvas area.
+   Negative margins absorb the .stage-scroll gap so the grip sits flush
+   between the two panels without adding dead space. */
+.stage-resizer {
+  height: 16px;
+  margin: -8px 0;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ns-resize;
+  touch-action: none; /* pointer-drag must not scroll the page on touch */
+  position: relative;
+  z-index: 2;
+}
+.stage-resizer::before {
+  content: "";
+  width: 84px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border-hi);
+}
+.stage-resizer:hover::before,
+.stage-resizer:focus-visible::before,
+.stage-resizer.dragging::before {
+  background: var(--text-2);
+}
+.stage-resizer:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 999px;
+}
+
+#mainCanvas {
+  max-width: 100%;
+  max-height: 540px;
+  border-radius: 6px;
+  border: 1px solid var(--border-hi);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
+  cursor: crosshair;
+  display: block;
+  transform-origin: center center;
+}
+/* Pan feedback — the stage (and the canvas over it) shows a grabbing cursor
+   while the user drags the viewport, same idiom as .svg-canvas-box.dragging. */
+.canvas-stage.dragging { cursor: grabbing; }
+.canvas-stage.dragging #mainCanvas { cursor: grabbing; }
+
+.stage-status {
+  height: 30px;
+  padding: 0 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-2);
+  flex-shrink: 0;
+}
