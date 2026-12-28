@@ -50,7 +50,7 @@ export function reliefSource(mode) {
     return {
       w, h, get, colorAt, flat: false,
       heightAt: t => (inv ? t : -t),
-      label: 'hand-etched sim (burn/scratch)',
+      label: 'hand-etched sim (burn / scratch / paint)',
     };
   }
 

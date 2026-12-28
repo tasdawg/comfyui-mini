@@ -86,8 +86,11 @@ export async function show3DView() {
   rebuild3D();
 }
 
-/** Rebuild the scene contents from state.three3d. Safe to call any time. */
-export function rebuild3D() {
+/** Rebuild the scene contents from state.three3d. Safe to call any time.
+ *  `opts.reframe === false` keeps the current camera (used by the D-24 live
+ *  sim sync, which must not reset the view while the user is etching). */
+export function rebuild3D(opts = {}) {
+  const reframe = opts.reframe !== false;
   const ctx = getCtx();
   if (!ready || !ctx) return;
   const { THREE, scene } = ctx;
@@ -101,7 +104,7 @@ export function rebuild3D() {
     setStatus(t3.mode === 'depth'
       ? 'No depth map yet — run depth in Tab 1 (or switch the source to Layers).'
       : t3.mode === 'sim'
-        ? 'No hand-etched plate yet — burn/scratch in the simulator view first.'
+        ? 'No hand-etched plate yet — burn or scratch on the plate first.'
         : 'No etch passes yet — run the pipeline in Tab 1.');
     scene.add(root);
     requestFrame();
@@ -111,7 +114,7 @@ export function rebuild3D() {
   if (t3.view === 'knife') {
     const knife = buildKnifePreview(THREE, src, { knife: t3.knife, depthMm: t3.depthMm });
     root.add(knife);
-    frameObject(knife, 1.15);
+    if (reframe) frameObject(knife, 1.15);
     const label = KNIFE_VARIANTS.find(v => v.id === t3.knife);
     setStatus(`Knife preview — ${(label && label.label) || t3.knife} · design: ${src.label} · relief ±${(Math.min(t3.depthMm, 4) * 0.5).toFixed(1)} mm on the flats`);
   } else {
@@ -125,7 +128,7 @@ export function rebuild3D() {
       placeReferenceKnife(THREE, knife, t3.depthMm, t3.invert);
       root.add(knife);
     }
-    frameView(t3.plateMm, mesh.userData.plateH);
+    if (reframe) frameView(t3.plateMm, mesh.userData.plateH);
     const label = KNIFE_VARIANTS.find(v => v.id === t3.knife);
     setStatus(`${t3.plateMm} × ${mesh.userData.plateH.toFixed(0)} mm plate · ${src.label} · relief ${t3.depthMm.toFixed(1)} mm${t3.showKnife ? ` · reference: ${(label && label.label) || t3.knife}` : ''}`);
   }

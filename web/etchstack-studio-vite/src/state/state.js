@@ -92,7 +92,7 @@ export const state = {
   /* 3D relief + knife preview state (D-20). Scene units are millimetres. */
   three3d: {
     view: 'relief',       // 'relief' (plate + reference knife) | 'knife' (blade preview)
-    mode: 'layers',        // design source: 'layers' (etched passes) | 'depth' (DA V2 map)
+    mode: 'sim',           // design source: 'sim' (hand-etched, D-24 default) | 'layers' | 'depth'
     knife: 'gyuto',        // gyuto | nakiri | paring
     plateMm: 300,          // physical plate width the source image maps onto
     depthMm: 2,            // peak-to-peak relief depth in mm (true acid etch is 0.3–0.8)
@@ -101,19 +101,25 @@ export const state = {
     invert: false          // flip relief direction (etched sinks ↔ rises)
   },
 
-  /* Hand-etch simulator (D-23). Pixel fields at proc resolution:
+  /* Hand-etch simulator (D-23, D-24). Pixel fields at proc resolution:
      base = printed composite RGB (null = white resist plate),
      etch = accumulated burn depth (Float32, 0..1.6, repeats deepen),
-     scratched = exposed-metal mask (Uint8). */
+     scratched = exposed-metal mask (Uint8),
+     paint = freehand paint RGB + paintMask (Uint8) for the paint brush. */
   sim: {
-    tool: 'burn',   // 'burn' | 'scratch'
+    tool: 'burn',   // 'burn' | 'scratch' | 'paint'
     volts: 12,
     amps: 4,
     stencil: 0,
+    brushSize: 26,
+    paintColor: '#ff2d55',
+    splitPct: 50,   // horizontal split between the plate pane and the 3D pane
     w: 0,
     h: 0,
     base: null,
     etch: null,
-    scratched: null
+    scratched: null,
+    paint: null,
+    paintMask: null
   }
 };

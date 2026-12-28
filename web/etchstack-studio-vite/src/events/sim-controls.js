@@ -1,36 +1,73 @@
 /**
- * Etch-simulator wiring (D-23) — tab-3 simulator card: tool select, volt/amp
- * meters, stencil picker + hatch preview, auto-scratch / print / clear
- * buttons, and pointer painting on #simCanvas (burn or scratch, interpolated
- * along fast drags). Also owns the view swap: `syncSimView()` shows the 2D
- * plate hold and hides the 3D hold when the view select says "sim" (called
- * from events/view3d-controls.js), and rebuilds the plate chrome.
+ * Etch-simulator wiring (D-23, D-24) — tab 3 is now an etch bench: the 2D
+ * plate and the 3D hold sit side by side in a horizontally resizable split
+ * (drag the grip; double-click it to reset 50/50). This module owns:
+ *   - the floating drawing toolbar on the plate (Burn / Scratch / Paint tool
+ *     buttons, brush size, paint colour, and the volt/amp meters while Burn
+ *     is armed), with B/S/P and [ ] keyboard shortcuts;
+ *   - pointer painting on #simCanvas, interpolated along fast drags;
+ *   - the sidebar card: stencil picker + hatch preview, auto-scratch,
+ *     print-composite, clear-plate;
+ *   - the live 3D sync: every stroke (and button action) schedules a
+ *     debounced `rebuild3D({ reframe: false })` so the 3D pane shows the
+ *     hand-etched plate growing in real time without stealing the camera;
+ *   - the split-grip drag itself.
  */
 import { $ } from '../utils/dom.js';
 import { state } from '../state/state.js';
 import { showToast } from '../ui/toast.js';
 import { onSourceImageChange } from '../core/image-events.js';
+import { rebuild3D, is3DReady } from '../three/view3d.js';
 import {
-  BRUSH, ensureSimBuffers, renderSim, renderHatch,
-  burnAt, scratchAt, autoScratchHatch, printComposite, resetSimPlate
+  ensureSimBuffers, renderSim, renderHatch,
+  burnAt, scratchAt, paintAt, autoScratchHatch, printComposite, resetSimPlate
 } from '../sim/etch-sim.js';
+
+/* Live 3D sync — debounced so a continuous drag rebuilds once, 280 ms after
+   the last bite; the camera is never re-framed mid-etch (reframe: false). */
+let syncTimer = 0;
+function queue3DSync() {
+  if (!is3DReady() || state.three3d.mode !== 'sim') return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => {
+    if (is3DReady() && state.three3d.mode === 'sim') rebuild3D({ reframe: false });
+  }, 280);
+}
 
 export function initSimControls() {
   const cv = $('simCanvas');
   if (!cv) return; // panel markup absent
 
-  const toolSel = $('simTool');
+  /* ---------- floating toolbar: tools ---------- */
+  const toolBtns = Array.from(document.querySelectorAll('.sim-tool'));
+  const meters = $('simMeters');
+  const colorGroup = $('simColorGroup');
   const badge = $('simToolBadge');
-  const burnCard = $('simBurnCard');
 
   const refreshTool = () => {
-    badge.textContent = state.sim.tool;
-    if (burnCard) burnCard.hidden = state.sim.tool !== 'burn';
+    const t = state.sim.tool;
+    toolBtns.forEach(b => b.classList.toggle('active', b.dataset.tool === t));
+    if (badge) badge.textContent = t;
+    if (meters) meters.hidden = t !== 'burn';        // volt/amp meters: burn only
+    if (colorGroup) colorGroup.hidden = t !== 'paint'; // colour swatch: paint only
     renderSim(); // the hatch tint only shows while the scratch tool is armed
   };
-  toolSel.addEventListener('change', e => { state.sim.tool = e.target.value; refreshTool(); });
+  const setTool = t => { state.sim.tool = t; refreshTool(); };
+  toolBtns.forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
 
-  // --- volt / amp meters ---
+  /* ---------- toolbar: brush size + paint colour ---------- */
+  const brush = $('simBrush');
+  const brushVal = $('simBrushVal');
+  const refreshBrush = () => {
+    state.sim.brushSize = Number(brush.value);
+    if (brushVal) brushVal.textContent = brush.value;
+  };
+  brush.addEventListener('input', refreshBrush);
+
+  const color = $('simColor');
+  color.addEventListener('input', () => { state.sim.paintColor = color.value; });
+
+  /* ---------- toolbar: volt / amp meters (burn) ---------- */
   const volt = $('simVolt'), amp = $('simAmp');
   const refreshMeters = () => {
     state.sim.volts = Number(volt.value);
@@ -44,7 +81,25 @@ export function initSimControls() {
   volt.addEventListener('input', refreshMeters);
   amp.addEventListener('input', refreshMeters);
 
-  // --- stencil picker (tab-1 passes) ---
+  /* ---------- keyboard shortcuts (tab 3 only, never while typing) ---------- */
+  document.addEventListener('keydown', e => {
+    const tab3 = $('view-3d');
+    if (!tab3 || !tab3.classList.contains('active')) return;
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+    const k = e.key.toLowerCase();
+    if (k === 'b') setTool('burn');
+    else if (k === 's') setTool('scratch');
+    else if (k === 'p') setTool('paint');
+    else if (k === '[' || k === ']') {
+      const d = k === ']' ? 4 : -4;
+      brush.value = String(Math.max(6, Math.min(80, state.sim.brushSize + d)));
+      refreshBrush();
+    } else return;
+    e.preventDefault();
+  });
+
+  /* ---------- sidebar: stencil picker (tab-1 passes) ---------- */
   const stencilSel = $('simStencil');
   const refreshStencil = () => {
     const N = state.layers.length;
@@ -54,35 +109,51 @@ export function initSimControls() {
     ).join('');
     stencilSel.value = String(state.sim.stencil);
   };
+  // the layer count can change in tab 1 at any time — reconcile lazily so the
+  // list is always right when the user actually reaches for it
+  stencilSel.addEventListener('focus', refreshStencil);
   stencilSel.addEventListener('change', e => {
     state.sim.stencil = Number(e.target.value);
     renderHatch();
     renderSim();
   });
 
-  // --- buttons ---
+  /* ---------- sidebar: action buttons ---------- */
   $('simAutoScratch').addEventListener('click', () => {
-    if (autoScratchHatch()) showToast(`PASS ${String(state.sim.stencil + 1).padStart(2, '0')} hatch scratched away — metal exposed.`);
+    if (autoScratchHatch()) {
+      showToast(`PASS ${String(state.sim.stencil + 1).padStart(2, '0')} hatch scratched away — metal exposed.`);
+      queue3DSync();
+    }
   });
   $('simPrint').addEventListener('click', () => {
-    showToast(printComposite() ? 'Composite printed onto the plate.' : 'Nothing to print — run the pipeline in Tab 1 first.');
+    const ok = printComposite();
+    showToast(ok ? 'Composite printed onto the plate.' : 'Nothing to print — run the pipeline in Tab 1 first.');
+    if (ok) queue3DSync();
   });
-  $('simClear').addEventListener('click', () => { resetSimPlate(); showToast('Plate cleared — fresh white resist.'); });
+  $('simClear').addEventListener('click', () => {
+    resetSimPlate();
+    showToast('Plate cleared — fresh white resist.');
+    queue3DSync();
+  });
 
-  // --- pointer painting ---
+  /* ---------- pointer painting ---------- */
   const toCanvas = e => {
     const r = cv.getBoundingClientRect();
     return [(e.clientX - r.left) * (cv.width / r.width), (e.clientY - r.top) * (cv.height / r.height)];
   };
   const applyTool = (x, y) => {
-    if (state.sim.tool === 'burn') burnAt(x, y); else scratchAt(x, y);
+    if (state.sim.tool === 'burn') burnAt(x, y);
+    else if (state.sim.tool === 'scratch') scratchAt(x, y);
+    else paintAt(x, y);
   };
   let down = false, lastPt = null;
   cv.addEventListener('pointerdown', e => {
     down = true;
     try { cv.setPointerCapture(e.pointerId); } catch (_) { /* synthetic/edge pointer */ }
+    refreshStencil(); // layer count may have changed since the last reconcile
     lastPt = toCanvas(e);
     applyTool(lastPt[0], lastPt[1]);
+    queue3DSync();
     e.preventDefault();
   });
   cv.addEventListener('pointermove', e => {
@@ -90,46 +161,65 @@ export function initSimControls() {
     const [x, y] = toCanvas(e);
     const [px, py] = lastPt;
     const dist = Math.hypot(x - px, y - py);
-    const steps = Math.max(1, Math.floor(dist / (BRUSH / 2))); // no gaps on fast drags
+    const steps = Math.max(1, Math.floor(dist / (state.sim.brushSize / 2))); // no gaps on fast drags
     for (let i = 1; i <= steps; i++) {
       applyTool(px + (x - px) * i / steps, py + (y - py) * i / steps);
     }
     lastPt = [x, y];
+    queue3DSync();
   });
   const endDrag = () => { down = false; lastPt = null; };
   cv.addEventListener('pointerup', endDrag);
   cv.addEventListener('pointercancel', endDrag);
 
+  /* ---------- horizontal split grip (plate | 3D) ---------- */
+  const grip = $('simGrip'), pane = $('simPane'), split = $('simSplit');
+  if (grip && pane && split) {
+    let dragging = false;
+    const applySplit = pct => {
+      state.sim.splitPct = pct;
+      pane.style.width = pct + '%';
+    };
+    applySplit(state.sim.splitPct); // honour the stored split on load
+    grip.addEventListener('pointerdown', e => {
+      dragging = true;
+      try { grip.setPointerCapture(e.pointerId); } catch (_) { /* synthetic */ }
+      grip.classList.add('active');
+      e.preventDefault();
+    });
+    grip.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      const r = split.getBoundingClientRect();
+      applySplit(Math.max(15, Math.min(85, ((e.clientX - r.left) / r.width) * 100)));
+    });
+    const endGrip = () => { dragging = false; grip.classList.remove('active'); };
+    grip.addEventListener('pointerup', endGrip);
+    grip.addEventListener('pointercancel', endGrip);
+    grip.addEventListener('dblclick', () => applySplit(50));
+  }
+
+  /* ---------- source-image changes reallocate the plate ---------- */
   onSourceImageChange(() => {
     ensureSimBuffers();
     renderSim();
     renderHatch();
+    queue3DSync();
   });
 
   refreshTool();
+  refreshBrush();
   refreshMeters();
   refreshStencil();
-}
+  ensureSimBuffers();
+  renderSim();
+  renderHatch();
 
-/** Show/hide the 2D plate vs the 3D hold per the view select; refresh chrome. */
-export function syncSimView() {
-  const isSim = state.three3d.view === 'sim';
-  const hold3d = $('view3dHold'), sim = $('simHold');
-  if (hold3d) hold3d.hidden = isSim;
-  if (sim) sim.hidden = !isSim;
-  if (isSim) {
-    ensureSimBuffers();
-    // keep the stencil list in sync with the layer count, then repaint
-    const sel = $('simStencil');
-    if (sel) {
-      const N = state.layers.length;
-      if (state.sim.stencil > N - 1) state.sim.stencil = 0;
-      sel.innerHTML = state.layers.map((l, i) =>
-        `<option value="${i}"${i === state.sim.stencil ? ' selected' : ''}>PASS ${String(i + 1).padStart(2, '0')} · ${l.color}</option>`
-      ).join('');
-      sel.value = String(state.sim.stencil);
-    }
-    renderSim();
+  // the first pipeline run (masks) lands after init — make sure the hatch
+  // preview catches up even if the user never touches the plate (bounded)
+  let tries = 0;
+  const catchUp = () => {
     renderHatch();
-  }
+    if (!state.layerMasks.length && tries++ < 10) setTimeout(catchUp, 400);
+  };
+  catchUp();
 }
