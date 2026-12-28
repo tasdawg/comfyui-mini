@@ -336,6 +336,15 @@ main.stage-wrap {
   border-radius: 5px;
   background: var(--bg-0);
 }
+/* D-36: big hi-res preview card in the right sidebar */
+#ultraBig {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-0);
+}
 /* Weights download row (D-19): only shown when local weights are missing */
 .depth-weights {
   display: flex;

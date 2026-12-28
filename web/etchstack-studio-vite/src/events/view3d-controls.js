@@ -9,8 +9,10 @@
  */
 import { state } from '../state/state.js';
 import { $ } from '../utils/dom.js';
+import { showToast } from '../ui/toast.js';
 import { onSourceImageChange } from '../core/image-events.js';
 import { rebuild3D, is3DReady } from '../three/view3d.js';
+import { refreshUltra } from '../depth/ultra.js';
 import { KNIFE_VARIANTS } from '../three/knife-models.js';
 
 export function initView3DControls() {
@@ -30,7 +32,18 @@ export function initView3DControls() {
     if (el) el.addEventListener('change', () => { apply(el); rebuild3D(); });
   };
 
-  bind('view3dMode', el => { t3.mode = el.value; });
+  bind('view3dMode', el => {
+    t3.mode = el.value;
+    // D-36: picking the ultra source arms the chain automatically — the
+    // checkbox in the Laser Dither card syncs and the hires controls are
+    // pointed out, so "Scene → Ultra" is never a dead end.
+    if (el.value === 'ultra' && !state.ultra.on) {
+      state.ultra.on = true;
+      const cb = $('ultraEnable'); if (cb) cb.checked = true;
+      refreshUltra();
+      showToast('Ultra armed — hires controls: Depth Map card → Ultra Detail.');
+    }
+  });
   // D-24: the plate and the 3D hold sit side by side in a draggable split —
   // the view select only switches the 3D pane between relief and knife preview.
   bind('view3dView', el => { t3.view = el.value; });

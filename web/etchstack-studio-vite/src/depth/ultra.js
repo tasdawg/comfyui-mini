@@ -149,28 +149,20 @@ export function computeUltraField() {
   return field;
 }
 
-/** Paint the combined field into the Ultra Detail thumbnail (near = bright). */
-export function renderUltraThumb() {
-  const cv = $('ultraThumb');
-  const u = state.ultra;
+/** Paint one field canvas (nearest sample); placeholder when unarmed. */
+function drawFieldInto(cv, placeholder) {
   if (!cv) return;
-  const badge = $('ultraBadge');
-  if (badge) {
-    badge.textContent = u.on
-      ? (u.field ? `${u.hires}× · ${u.w}×${u.h}` : 'no source')
-      : 'off';
-  }
-  if (!u.field) {
-    const ctx = cv.getContext('2d');
+  const u = state.ultra;
+  const ctx = cv.getContext('2d');
+  if (!u.on || !u.field) {
     ctx.fillStyle = '#141416';
     ctx.fillRect(0, 0, cv.width, cv.height);
     ctx.fillStyle = '#52525b';
     ctx.font = '10px monospace';
-    ctx.fillText('arm Depth-layered ultra + run depth', 8, cv.height / 2);
+    ctx.fillText(placeholder, 8, cv.height / 2);
     return;
   }
   const W = cv.width, H = cv.height;
-  const ctx = cv.getContext('2d');
   const img = ctx.createImageData(W, H);
   const d = img.data;
   const { field, w, h } = u;
@@ -178,13 +170,27 @@ export function renderUltraThumb() {
     const sy = Math.min(h - 1, Math.floor(y * h / H));
     for (let x = 0; x < W; x++) {
       const sx = Math.min(w - 1, Math.floor(x * w / W));
-      const v = field[sy * w + sx];
-      const g = Math.round(clamp(v, 0, 1) * 255);
+      const g = Math.round(clamp(field[sy * w + sx], 0, 1) * 255);
       const p = (y * W + x) * 4;
       d[p] = g; d[p + 1] = g; d[p + 2] = g; d[p + 3] = 255;
     }
   }
   ctx.putImageData(img, 0, 0);
+}
+
+/** Paint the combined field into the Ultra Detail thumb AND the big
+ *  hi-res preview card beside the Layer Stack (D-36). */
+export function renderUltraThumb() {
+  const u = state.ultra;
+  const label = u.on
+    ? (u.field ? `${u.hires}× · ${u.w}×${u.h}` : 'no source')
+    : 'off';
+  const badge = $('ultraBadge');
+  if (badge) badge.textContent = label;
+  const bigBadge = $('ultraBigBadge');
+  if (bigBadge) bigBadge.textContent = u.on ? label : 'off';
+  drawFieldInto($('ultraThumb'), 'arm Depth-layered ultra + run depth');
+  drawFieldInto($('ultraBig'), 'Scene → Ultra arms it automatically');
 }
 
 /** Recompute + thumbnail + keep the 3D pane in sync when it shows ultra. */
