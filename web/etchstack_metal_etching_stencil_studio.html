@@ -775,7 +775,6 @@
           <div class="card-head">
             <span class="card-title">Tone &amp; Relief</span>
             <div style="display:flex;gap:4px;">
-              <button class="btn sm" id="seedLayersBtn" title="Copy these values into every layer's grade">Seed Layers</button>
               <button class="btn sm" id="resetToneBtn">Reset</button>
             </div>
           </div>
@@ -2167,10 +2166,20 @@
   window.addEventListener('dragleave', e => { if (e.relatedTarget === null) $('dropOverlay').classList.remove('show'); });
   window.addEventListener('drop', e => { e.preventDefault(); $('dropOverlay').classList.remove('show'); if (e.dataTransfer.files[0]) loadImageFile(e.dataTransfer.files[0]); });
 
+  // D-22: the global Tone & Relief values seed every layer's grade in realtime
+  // (the old manual "Seed Layers" button is gone) — sliders, invert and Reset
+  // all funnel through here.
+  function seedLayers() {
+    state.layers.forEach(l => {
+      l.grade = { brightness: state.brightness, contrast: state.contrast, gamma: state.gamma, edge: state.edgeBoost, smooth: state.blur, invert: state.invert };
+    });
+  }
+
   const bindRange = (id, labelId, fmt, key) => {
     $(id).addEventListener('input', e => {
       state[key] = Number(e.target.value);
       $(labelId).textContent = fmt(state[key]);
+      seedLayers();
       debouncedPipeline(true);
     });
   };
@@ -2180,7 +2189,7 @@
   bindRange('edgeBoost', 'edgeBoostVal', v => `${v}%`, 'edgeBoost');
   bindRange('blur', 'blurVal', v => `${v.toFixed(1)} px`, 'blur');
 
-  $('invertToggle').addEventListener('change', e => { state.invert = e.target.checked; runPipeline(true); });
+  $('invertToggle').addEventListener('change', e => { state.invert = e.target.checked; seedLayers(); runPipeline(true); });
   $('showBaseToggle').addEventListener('change', e => { state.showBase = e.target.checked; renderMainCanvas(); });
   function syncModeUi() {
     const artist = state.dither === 'artist';
@@ -2199,12 +2208,6 @@
     runPipeline(true);
   });
 
-  $('seedLayersBtn').addEventListener('click', () => {
-    state.layers.forEach(l => {
-      l.grade = { brightness: state.brightness, contrast: state.contrast, gamma: state.gamma, edge: state.edgeBoost, smooth: state.blur, invert: state.invert };
-    });
-    runPipeline(true);
-  });
   $('detailSel').addEventListener('change', e => {
     state.detailCap = Number(e.target.value);
     syncDimensions();
@@ -2219,6 +2222,7 @@
     $('edgeBoost').value = 0; $('edgeBoostVal').textContent = '0%';
     $('blur').value = 0; $('blurVal').textContent = '0.0 px';
     $('invertToggle').checked = false;
+    seedLayers();
     runPipeline(true);
   });
 
@@ -2229,7 +2233,7 @@
       threshold: i === count - 1 ? 255 : Math.round(((i + 1) / count) * 255),
       floor: i === 0 ? 0 : Math.round((i / count) * 255),
       graded: false,
-      grade: { brightness: 0, contrast: 18, gamma: 1, edge: 0, smooth: 0, invert: false },
+      grade: { brightness: state.brightness, contrast: state.contrast, gamma: state.gamma, edge: state.edgeBoost, smooth: state.blur, invert: state.invert },
       color: LIGHTBURN_COLORS[i % LIGHTBURN_COLORS.length],
       visible: true,
       opacity: 1.0
