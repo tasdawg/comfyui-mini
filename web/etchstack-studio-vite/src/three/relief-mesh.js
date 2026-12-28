@@ -1,7 +1,8 @@
 /**
  * Heightfield relief (D-20) — two sources, one mesh builder:
- *   layers: the etch passes as terraces (pass 01 / outline deepest, background
- *           at the plate surface), vertex colours carry each pass's layer colour;
+ *   layers: the etch passes as terraces (background deepest — D-27 flipped
+ *           the terrace direction; outline passes stay near the surface),
+ *           vertex colours carry each pass's layer colour;
  *   depth:  the DA V2 depth map (developed floats) as smooth relief, coloured
  *           through the panel's current colour map.
  *
@@ -98,11 +99,12 @@ export function reliefSource(mode) {
     const stage = Math.round(t * (N - 1));
     return stage < N - 1 ? colors[stage] : STEEL; // background = bare plate
   };
-  // stage 0 (outline) etches deepest → sinks most; background stays at 0.
+  // stage 0 (outline) stays at the plate surface; the BACKGROUND (t=1) sinks
+  // deepest — D-27 flips the terrace direction the other way round
   const inv = state.three3d.invert;
   return {
     w, h, get, colorAt, flat: true,
-    heightAt: t => (inv ? 1 - t : t - 1),   // t=0 → -1 (deepest), t=1 → 0
+    heightAt: t => (inv ? t : -t),   // t=1 (background) → -1 (deepest)
     label: `etch passes (${N} terraces)`,
   };
 }

@@ -124,17 +124,20 @@ function activeMask() {
   return masks[Math.min(Math.max(0, state.sim.stencil), masks.length - 1)];
 }
 
-/** One-shot: scratch the whole hatch of the selected stencil away. */
+/** One-shot: scratch the whole hatch of the selected stencil away.
+ *  D-27: the pass bites the COMPLEMENT of its mask — the background side —
+ *  so the background ends up the deepest etched area and the subject stands. */
 export function autoScratchHatch() {
   const s = state.sim;
   const mask = activeMask();
   if (!mask || !s.etch) return false;
-  for (let i = 0; i < s.etch.length; i++) if (mask[i]) s.scratched[i] = 1;
+  for (let i = 0; i < s.etch.length; i++) if (!mask[i]) s.scratched[i] = 1;
   queueRender();
   return true;
 }
 
-/** Paint step: flood the pass mask with the layer's ink colour (D-26). */
+/** Paint step: flood the pass's bite area (mask complement, D-27) with the
+ *  layer's ink colour. */
 export function paintPass(idx) {
   const s = state.sim;
   const masks = state.layerMasks;
@@ -144,7 +147,7 @@ export function paintPass(idx) {
   const layer = state.layers[i0];
   if (!mask || !layer) return false;
   const [r, g, b] = hexRgb(layer.color);
-  for (let i = 0; i < mask.length; i++) if (mask[i]) {
+  for (let i = 0; i < mask.length; i++) if (!mask[i]) {
     const p = i * 3;
     s.paint[p] = r; s.paint[p + 1] = g; s.paint[p + 2] = b;
     s.paintMask[i] = 1;
@@ -153,8 +156,8 @@ export function paintPass(idx) {
   return true;
 }
 
-/** Etch step: electrically burn the whole pass area — a stronger bite than
- *  the manual brush so one run visibly deepens the pass (D-26). */
+/** Etch step: electrically burn the pass's bite area (complement, D-27) —
+ *  a stronger bite than the manual brush so one run deepens the pass. */
 export function etchPass(idx) {
   const s = state.sim;
   const masks = state.layerMasks;
@@ -163,7 +166,7 @@ export function etchPass(idx) {
   const mask = masks[i0];
   if (!mask) return false;
   const power = 0.35 + (s.volts / 30) * (s.amps / 10);   // bath strength 0.35..1.35
-  for (let i = 0; i < mask.length; i++) if (mask[i]) {
+  for (let i = 0; i < mask.length; i++) if (!mask[i]) {
     s.etch[i] = Math.min(1.6, s.etch[i] + 0.45 * power * (1 - s.etch[i] * 0.5));
   }
   queueRender();
@@ -196,7 +199,7 @@ export function renderSim() {
     else if (s.paintMask[i]) { r = s.paint[i * 3]; g = s.paint[i * 3 + 1]; b = s.paint[i * 3 + 2]; }
     else if (s.base) { r = s.base[i * 3]; g = s.base[i * 3 + 1]; b = s.base[i * 3 + 2]; }
     else { r = g = b = 250; }
-    if (mask && mask[i] && (((i % w) + ((i / w) | 0)) % 7) < 2) { r = 205; g = 60; b = 60; }
+    if (mask && !mask[i] && (((i % w) + ((i / w) | 0)) % 7) < 2) { r = 205; g = 60; b = 60; }
     const k = 1 - Math.min(1, s.etch[i]) * 0.88;
     d[p] = r * k; d[p + 1] = g * k; d[p + 2] = b * k; d[p + 3] = 255;
   }
@@ -222,7 +225,7 @@ export function renderHatch() {
     for (let x = 0; x < W; x++) {
       const sx = Math.min(w - 1, Math.floor(x * w / W));
       const p = (y * W + x) * 4;
-      if (mask[sy * w + sx]) {
+      if (mask && !mask[sy * w + sx]) {
         const hatch = ((x + y) % 6) < 2;
         d[p] = hatch ? 220 : 120; d[p + 1] = hatch ? 60 : 26; d[p + 2] = hatch ? 60 : 30; d[p + 3] = 255;
       } else { d[p] = 248; d[p + 1] = 248; d[p + 2] = 250; d[p + 3] = 255; }

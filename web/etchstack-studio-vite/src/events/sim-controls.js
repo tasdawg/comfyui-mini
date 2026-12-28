@@ -172,7 +172,9 @@ export function initSimControls() {
       setAutoStatus('PRINT — composite onto plate');
       await wait(380);
       const N = state.layers.length;
-      for (let i = 0; i < N; i++) {
+      // D-27: the sequence runs in the opposite direction — the inclusive
+      // (background-biting) passes first, so the background ends up deepest
+      for (let i = N - 1; i >= 0; i--) {
         state.sim.stencil = i;
         refreshStencil();
         renderHatch();
