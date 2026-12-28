@@ -299,17 +299,14 @@
 .canvas-stage.draw-mode { cursor: crosshair; }
 .canvas-stage.draw-mode #mainCanvas { cursor: crosshair; }
 
-/* Etch bench embedded into tab 1 (D-29) — the card keeps its bench layout
-   but sits in the stage column with a sane fixed height instead of the
-   workbench's flex stretch. */
-.stage-scroll .view3d-main.embedded {
+/* Etch bench in tab 1 (D-32: permanent home — the 3D tab is gone) — the
+   card keeps its bench layout with a sane fixed height inside the stage
+   column instead of the workbench's flex stretch. */
+.stage-scroll .view3d-main {
   flex: 0 0 auto;
   min-height: 0;
 }
-.stage-scroll .view3d-main.embedded .sim-split {
+.stage-scroll .view3d-main .sim-split {
   flex: 0 0 auto;
   min-height: 380px;
-}
-.stage-scroll .card.embedded {
-  flex: 0 0 auto;
 }

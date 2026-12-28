@@ -83,10 +83,10 @@ export function initSimControls() {
   volt.addEventListener('input', refreshMeters);
   amp.addEventListener('input', refreshMeters);
 
-  /* ---------- keyboard shortcuts (tab 3 only, never while typing) ---------- */
+  /* ---------- keyboard shortcuts (bench visible, never while typing) ---------- */
   document.addEventListener('keydown', e => {
-    const tab3 = $('view-3d');
-    if (!tab3 || !tab3.classList.contains('active')) return;
+    const tab1 = $('view-etch');   // D-32: the bench lives in tab 1 now
+    if (!tab1 || !tab1.classList.contains('active')) return;
     const tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
     const k = e.key.toLowerCase();

@@ -26,7 +26,6 @@
     <nav class="tabs" role="tablist">
       <button class="tab-btn active" data-tab="etch" role="tab">1. Multi-Layer Etch &amp; Stencil</button>
       <button class="tab-btn" data-tab="svg" role="tab">2. SVG Trace · Per-Layer Vector</button>
-      <button class="tab-btn" data-tab="3d" role="tab">3. 3D Relief &amp; Knife</button>
     </nav>
 
     <div class="header-actions">
@@ -150,6 +149,75 @@
           <button class="btn" id="exportCompositeBtn">Composite Overlay PNG</button>
           <button class="btn" id="copySummaryBtn">Copy Etch Sequence Summary</button>
         </div>
+        <!-- SCENE / SCALE / ETCH SIMULATOR (D-32: moved out of the removed 3D tab) -->
+        <div class="card">
+          <div class="card-head"><span class="card-title">Scene</span></div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Design source</label></div>
+            <select id="view3dMode" class="ctrl-select">
+              <option value="sim" selected>Hand-etched sim (burn / scratch / paint)</option>
+              <option value="layers">Etch layers (terraced passes)</option>
+              <option value="depth">Depth map (DA V2, developed)</option>
+            </select>
+            <div class="note">The 3D pane follows your hand-etched plate live while you work on it.</div>
+          </div>
+          <label class="check-row">
+            <span>Wireframe overlay</span>
+            <input type="checkbox" id="view3dWireframe" />
+          </label>
+          <label class="check-row">
+            <span>Invert relief direction</span>
+            <input type="checkbox" id="view3dInvert" />
+          </label>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><span class="card-title">Scale</span></div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Plate width</label><span class="val" id="view3dPlateVal">300 mm</span></div>
+            <input type="range" id="view3dPlate" min="150" max="600" step="10" value="300" />
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Relief depth</label><span class="val" id="view3dDepthVal">2.0 mm</span></div>
+            <input type="range" id="view3dDepth" min="0.1" max="10" step="0.1" value="2" />
+            <div class="note">True acid etch is 0.3–0.8 mm; the slider is the visible relief. Mesh resolution follows the Detail Resolution select in Tab 1.</div>
+          </div>
+        </div>
+
+        <div class="card" id="simControlsCard">
+          <div class="card-head"><span class="card-title">Etch Simulator</span><span class="badge" id="simToolBadge">burn</span></div>
+          <div class="note">Tools, brush size and the volt/amp meters live on the plate toolbar (B / S / P shortcuts, [ ] resize brush).</div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Auto steps</label></div>
+            <select id="simAutoMenu" class="ctrl-select">
+              <option value="">Run a step on the selected pass…</option>
+              <option value="paint">Paint pass ink</option>
+              <option value="scratch">Scratch pass hatch</option>
+              <option value="etch">Etch pass (burn)</option>
+            </select>
+            <button class="btn primary" id="simAutoAll">▶ Auto-run whole image</button>
+            <div class="note" id="simAutoStatus" aria-live="polite"></div>
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Stencil (tab-1 pass)</label></div>
+            <select id="simStencil" class="ctrl-select"></select>
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Hatch — scratch away</label></div>
+            <canvas id="simHatchCanvas" width="232" height="150"></canvas>
+          </div>
+          <button class="btn primary" id="simAutoScratch">Auto scratch hatch away</button>
+          <button class="btn" id="simPrint">Print composite onto plate</button>
+          <button class="btn" id="simClear">Clear plate</button>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Edit history</label><span class="val" id="simHistoryCount">0 edits</span></div>
+            <div class="hist-row-btns">
+              <button class="btn sm" id="simUndoBtn" title="Undo (Ctrl+Z)">↶ Undo</button>
+              <button class="btn sm" id="simRedoBtn" title="Redo (Ctrl+Shift+Z)">↷ Redo</button>
+            </div>
+            <div class="hist-list" id="simHistoryList"></div>
+          </div>
+        </div>
       </aside>
 
       <!-- CENTER CANVAS + SEQUENCE STRIP -->
@@ -163,7 +231,6 @@
             <button class="btn sm" id="canvasZoomIn" title="Zoom in">+</button>
             <button class="btn sm" id="canvasZoomFit" title="Reset view / fit canvas">Fit</button>
             <button class="btn sm" id="drawModeBtn" aria-pressed="false" title="Draw / erase on the layer masks">✏ Draw</button>
-            <button class="btn sm" id="embedBenchBtn" aria-pressed="false" title="Embed the etch bench (plate + 3D) in this tab">3D</button>
           </div>
         </div>
 
@@ -264,6 +331,43 @@
                 </div>
               </div>
             </aside>
+          </div>
+
+          <!-- ETCH BENCH (D-32: lives in tab 1 now — the 3D tab is gone) -->
+          <div class="view3d-main card">
+            <div class="card-head">
+              <span class="card-title">Etch Bench</span>
+              <span class="split-hint" id="view3dStatus" aria-live="polite">Initialising…</span>
+            </div>
+            <div class="sim-split" id="simSplit">
+              <div class="sim-pane" id="simPane">
+                <canvas id="simCanvas"></canvas>
+                <div class="sim-toolbar" id="simToolbar">
+                  <div class="sim-tool-group" role="group" aria-label="Tools">
+                    <button class="sim-tool active" data-tool="burn" title="Burn — electric etch (B)">⚡<span>Burn</span></button>
+                    <button class="sim-tool" data-tool="scratch" title="Scratch — reveal metal (S)">✕<span>Scratch</span></button>
+                    <button class="sim-tool" data-tool="paint" title="Paint — freehand ink (P)">🖌<span>Paint</span></button>
+                  </div>
+                  <div class="sim-tool-group sim-meters" id="simMeters">
+                    <label class="sim-mini">V<input type="range" id="simVolt" min="0" max="30" step="1" value="12" /><b id="simVoltVal">12 V</b></label>
+                    <label class="sim-mini">A<input type="range" id="simAmp" min="0" max="10" step="0.5" value="4" /><b id="simAmpVal">4.0 A</b></label>
+                    <div class="sim-meter"><div class="sim-meter-bar"><i id="simPowerBar"></i></div><b id="simWattVal">48 W</b></div>
+                  </div>
+                  <div class="sim-tool-group">
+                    <label class="sim-mini">Size<input type="range" id="simBrush" min="6" max="80" step="2" value="26" /><b id="simBrushVal">26</b></label>
+                  </div>
+                  <div class="sim-tool-group" id="simColorGroup" hidden>
+                    <input type="color" id="simColor" value="#ff2d55" title="Paint colour" />
+                  </div>
+                </div>
+                <div class="view3d-hint">click / drag = tool · white = resist · steel = scratched metal · hatch = scratch target</div>
+              </div>
+              <div class="sim-grip" id="simGrip" role="separator" aria-orientation="vertical" title="Drag to resize · double-click to reset"></div>
+              <div class="view3d-hold" id="view3dHold">
+                <canvas id="view3dCanvas"></canvas>
+                <div class="view3d-hint">drag&nbsp;=&nbsp;orbit · wheel&nbsp;=&nbsp;zoom · right-drag&nbsp;=&nbsp;pan</div>
+              </div>
+            </div>
           </div>
 
           <div class="stage-resizer" id="stageResizer" role="separator" tabindex="0"
@@ -413,117 +517,6 @@
     </div>
   </section>
 
-  <!-- ==================== TAB 3: 3D RELIEF & KNIFE ==================== -->
-  <section class="view" id="view-3d">
-    <div class="workbench">
-      <div class="view3d-main card">
-        <div class="card-head">
-          <span class="card-title">Etch Bench</span>
-          <span class="split-hint" id="view3dStatus" aria-live="polite">Initialising…</span>
-        </div>
-        <div class="sim-split" id="simSplit">
-          <div class="sim-pane" id="simPane">
-            <canvas id="simCanvas"></canvas>
-            <div class="sim-toolbar" id="simToolbar">
-              <div class="sim-tool-group" role="group" aria-label="Tools">
-                <button class="sim-tool active" data-tool="burn" title="Burn — electric etch (B)">⚡<span>Burn</span></button>
-                <button class="sim-tool" data-tool="scratch" title="Scratch — reveal metal (S)">✕<span>Scratch</span></button>
-                <button class="sim-tool" data-tool="paint" title="Paint — freehand ink (P)">🖌<span>Paint</span></button>
-              </div>
-              <div class="sim-tool-group sim-meters" id="simMeters">
-                <label class="sim-mini">V<input type="range" id="simVolt" min="0" max="30" step="1" value="12" /><b id="simVoltVal">12 V</b></label>
-                <label class="sim-mini">A<input type="range" id="simAmp" min="0" max="10" step="0.5" value="4" /><b id="simAmpVal">4.0 A</b></label>
-                <div class="sim-meter"><div class="sim-meter-bar"><i id="simPowerBar"></i></div><b id="simWattVal">48 W</b></div>
-              </div>
-              <div class="sim-tool-group">
-                <label class="sim-mini">Size<input type="range" id="simBrush" min="6" max="80" step="2" value="26" /><b id="simBrushVal">26</b></label>
-              </div>
-              <div class="sim-tool-group" id="simColorGroup" hidden>
-                <input type="color" id="simColor" value="#ff2d55" title="Paint colour" />
-              </div>
-            </div>
-            <div class="view3d-hint">click / drag = tool · white = resist · steel = scratched metal · hatch = scratch target</div>
-          </div>
-          <div class="sim-grip" id="simGrip" role="separator" aria-orientation="vertical" title="Drag to resize · double-click to reset"></div>
-          <div class="view3d-hold" id="view3dHold">
-            <canvas id="view3dCanvas"></canvas>
-            <div class="view3d-hint">drag&nbsp;=&nbsp;orbit · wheel&nbsp;=&nbsp;zoom · right-drag&nbsp;=&nbsp;pan</div>
-          </div>
-        </div>
-      </div>
-
-      <aside class="sidebar right">
-        <div class="card">
-          <div class="card-head"><span class="card-title">Scene</span></div>
-          <div class="ctrl">
-            <div class="ctrl-row"><label>Design source</label></div>
-            <select id="view3dMode" class="ctrl-select">
-              <option value="sim" selected>Hand-etched sim (burn / scratch / paint)</option>
-              <option value="layers">Etch layers (terraced passes)</option>
-              <option value="depth">Depth map (DA V2, developed)</option>
-            </select>
-            <div class="note">The 3D pane follows your hand-etched plate live while you work on it.</div>
-          </div>
-          <label class="check-row">
-            <span>Wireframe overlay</span>
-            <input type="checkbox" id="view3dWireframe" />
-          </label>
-          <label class="check-row">
-            <span>Invert relief direction</span>
-            <input type="checkbox" id="view3dInvert" />
-          </label>
-        </div>
-
-        <div class="card">
-          <div class="card-head"><span class="card-title">Scale</span></div>
-          <div class="ctrl">
-            <div class="ctrl-row"><label>Plate width</label><span class="val" id="view3dPlateVal">300 mm</span></div>
-            <input type="range" id="view3dPlate" min="150" max="600" step="10" value="300" />
-          </div>
-          <div class="ctrl">
-            <div class="ctrl-row"><label>Relief depth</label><span class="val" id="view3dDepthVal">2.0 mm</span></div>
-            <input type="range" id="view3dDepth" min="0.1" max="10" step="0.1" value="2" />
-            <div class="note">True acid etch is 0.3–0.8 mm; the slider is the visible relief. Mesh resolution follows the Detail Resolution select in Tab 1.</div>
-          </div>
-        </div>
-
-        <div class="card" id="simControlsCard">
-          <div class="card-head"><span class="card-title">Etch Simulator</span><span class="badge" id="simToolBadge">burn</span></div>
-          <div class="note">Tools, brush size and the volt/amp meters live on the plate toolbar (B / S / P shortcuts, [ ] resize brush).</div>
-          <div class="ctrl">
-            <div class="ctrl-row"><label>Auto steps</label></div>
-            <select id="simAutoMenu" class="ctrl-select">
-              <option value="">Run a step on the selected pass…</option>
-              <option value="paint">Paint pass ink</option>
-              <option value="scratch">Scratch pass hatch</option>
-              <option value="etch">Etch pass (burn)</option>
-            </select>
-            <button class="btn primary" id="simAutoAll">▶ Auto-run whole image</button>
-            <div class="note" id="simAutoStatus" aria-live="polite"></div>
-          </div>
-          <div class="ctrl">
-            <div class="ctrl-row"><label>Stencil (tab-1 pass)</label></div>
-            <select id="simStencil" class="ctrl-select"></select>
-          </div>
-          <div class="ctrl">
-            <div class="ctrl-row"><label>Hatch — scratch away</label></div>
-            <canvas id="simHatchCanvas" width="232" height="150"></canvas>
-          </div>
-          <button class="btn primary" id="simAutoScratch">Auto scratch hatch away</button>
-          <button class="btn" id="simPrint">Print composite onto plate</button>
-          <button class="btn" id="simClear">Clear plate</button>
-          <div class="ctrl">
-            <div class="ctrl-row"><label>Edit history</label><span class="val" id="simHistoryCount">0 edits</span></div>
-            <div class="hist-row-btns">
-              <button class="btn sm" id="simUndoBtn" title="Undo (Ctrl+Z)">↶ Undo</button>
-              <button class="btn sm" id="simRedoBtn" title="Redo (Ctrl+Shift+Z)">↷ Redo</button>
-            </div>
-            <div class="hist-list" id="simHistoryList"></div>
-          </div>
-        </div>
-      </aside>
-    </div>
-  </section>
 </div>
 
 <div class="drop-overlay" id="dropOverlay">
