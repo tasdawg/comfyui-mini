@@ -407,6 +407,10 @@
           <canvas id="view3dCanvas"></canvas>
           <div class="view3d-hint">drag&nbsp;=&nbsp;orbit · wheel&nbsp;=&nbsp;zoom · right-drag&nbsp;=&nbsp;pan</div>
         </div>
+        <div class="sim-hold" id="simHold" hidden>
+          <canvas id="simCanvas"></canvas>
+          <div class="view3d-hint">click / drag = tool · white = resist · steel = scratched metal · hatch = scratch target</div>
+        </div>
       </div>
 
       <aside class="sidebar right">
@@ -417,6 +421,7 @@
             <select id="view3dView" class="ctrl-select">
               <option value="relief" selected>Relief plate + reference knife</option>
               <option value="knife">Knife preview (design etched in)</option>
+              <option value="sim">Hand-etch simulator (2D plate)</option>
             </select>
           </div>
           <div class="ctrl">
@@ -424,6 +429,7 @@
             <select id="view3dMode" class="ctrl-select">
               <option value="layers" selected>Etch layers (terraced passes)</option>
               <option value="depth">Depth map (DA V2, developed)</option>
+              <option value="sim">Hand-etched sim (burn / scratch)</option>
             </select>
           </div>
           <div class="ctrl">
@@ -455,6 +461,43 @@
             <input type="range" id="view3dDepth" min="0.1" max="10" step="0.1" value="2" />
             <div class="note">True acid etch is 0.3–0.8 mm; the slider is the visible relief. Mesh resolution follows the Detail Resolution select in Tab 1.</div>
           </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><span class="card-title">Etch Simulator</span><span class="badge" id="simToolBadge">burn</span></div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Tool</label></div>
+            <select id="simTool" class="ctrl-select">
+              <option value="burn" selected>Burn (electric etch)</option>
+              <option value="scratch">Scratch (reveal metal)</option>
+            </select>
+          </div>
+          <div id="simBurnCard">
+            <div class="ctrl">
+              <div class="ctrl-row"><label>Volt meter</label><span class="val" id="simVoltVal">12 V</span></div>
+              <input type="range" id="simVolt" min="0" max="30" step="1" value="12" />
+            </div>
+            <div class="ctrl">
+              <div class="ctrl-row"><label>Amp meter</label><span class="val" id="simAmpVal">4.0 A</span></div>
+              <input type="range" id="simAmp" min="0" max="10" step="0.5" value="4" />
+            </div>
+            <div class="sim-meter">
+              <span>Burn power</span>
+              <div class="sim-meter-bar"><i id="simPowerBar"></i></div>
+              <span class="val" id="simWattVal">48 W</span>
+            </div>
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Stencil (tab-1 pass)</label></div>
+            <select id="simStencil" class="ctrl-select"></select>
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Hatch — scratch away</label></div>
+            <canvas id="simHatchCanvas" width="232" height="150"></canvas>
+          </div>
+          <button class="btn primary" id="simAutoScratch">Auto scratch hatch away</button>
+          <button class="btn" id="simPrint">Print composite onto plate</button>
+          <button class="btn" id="simClear">Clear plate</button>
         </div>
       </aside>
     </div>

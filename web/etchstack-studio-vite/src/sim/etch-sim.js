@@ -1,0 +1,168 @@
+/**
+ * Hand-etch simulator (D-23) — the tab-3 "plate" that behaves like hand etching.
+ * White resist-coated canvas; the burn tool (volt × amp meters) bites darker
+ * and deeper wherever you drag — repeated passes accumulate, never flat-max —
+ * while the scratch tool (or Auto scratch) clears the selected tab-1 stencil's
+ * hatch away to expose bare metal. "Print composite" transfers the tab-1
+ * Composite Color-Masked Stencil Canvas onto the plate, and the accumulated
+ * etch field feeds the 3D relief as a third design source ('sim').
+ *
+ * Pixel fields at proc resolution (see state.sim): base (printed composite
+ * RGB, null = white plate), etch (Float32 accumulated depth), scratched
+ * (Uint8 exposed-metal mask). Rendering is a single per-pixel pass, rAF-
+ * throttled so drag painting stays smooth.
+ */
+import { state } from '../state/state.js';
+import { $ } from '../utils/dom.js';
+
+export const BRUSH = 26;          // tool radius in proc pixels
+const STEEL = [154, 160, 168];    // bare metal, matches relief-mesh's STEEL
+
+/** (Re)allocate the pixel fields when they don't match the proc size yet.
+ *  Returns true when fresh buffers were made (plate reset to white). */
+export function ensureSimBuffers() {
+  const s = state.sim;
+  const w = state.procWidth, h = state.procHeight;
+  if (s.w === w && s.h === h && s.etch) return false;
+  s.w = w; s.h = h;
+  s.base = null;
+  s.etch = new Float32Array(w * h);
+  s.scratched = new Uint8Array(w * h);
+  return true;
+}
+
+/** Wipe the plate back to a white resist-coated surface. */
+export function resetSimPlate() {
+  const s = state.sim;
+  if (!s.etch) return;
+  s.base = null;
+  s.etch.fill(0);
+  s.scratched.fill(0);
+  renderSim();
+}
+
+/** Stamp the live tab-1 composite canvas onto the plate as the resist image. */
+export function printComposite() {
+  const src = $('mainCanvas');
+  if (!src || !src.width) return false;
+  ensureSimBuffers();
+  const s = state.sim;
+  const img = src.getContext('2d').getImageData(0, 0, s.w, s.h).data;
+  const base = new Uint8Array(s.w * s.h * 3);
+  for (let i = 0, p = 0; i < s.w * s.h; i++, p += 4) {
+    base[i * 3] = img[p]; base[i * 3 + 1] = img[p + 1]; base[i * 3 + 2] = img[p + 2];
+  }
+  s.base = base;
+  renderSim();
+  return true;
+}
+
+/** Burn brush: gaussian falloff, rate scaled by the volt × amp setting.
+ *  Diminishing but cumulative — re-biting keeps deepening toward the cap. */
+export function burnAt(cx, cy) {
+  const s = state.sim;
+  if (!s.etch) return;
+  const power = (s.volts / 30) * (s.amps / 10);   // 0..1
+  if (power <= 0) return;
+  const r = BRUSH, r2 = r * r;
+  const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(s.w - 1, Math.ceil(cx + r));
+  const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(s.h - 1, Math.ceil(cy + r));
+  for (let y = y0; y <= y1; y++) {
+    const row = y * s.w;
+    for (let x = x0; x <= x1; x++) {
+      const dx = x - cx, dy = y - cy, d2 = dx * dx + dy * dy;
+      if (d2 > r2) continue;
+      const i = row + x;
+      const fall = Math.exp(-d2 / (r2 * 0.35));
+      s.etch[i] = Math.min(1.6, s.etch[i] + 0.06 * power * fall * (1 - s.etch[i] * 0.5));
+    }
+  }
+  queueRender();
+}
+
+/** Scratch brush: clears the resist to expose metal (etched bites stay). */
+export function scratchAt(cx, cy) {
+  const s = state.sim;
+  if (!s.etch) return;
+  const r = BRUSH, r2 = r * r;
+  const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(s.w - 1, Math.ceil(cx + r));
+  const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(s.h - 1, Math.ceil(cy + r));
+  for (let y = y0; y <= y1; y++) {
+    const row = y * s.w;
+    for (let x = x0; x <= x1; x++) {
+      const dx = x - cx, dy = y - cy;
+      if (dx * dx + dy * dy > r2) continue;
+      s.scratched[row + x] = 1;
+    }
+  }
+  queueRender();
+}
+
+/** One-shot: scratch the whole hatch of the selected stencil away. */
+export function autoScratchHatch() {
+  const s = state.sim;
+  const mask = state.layerMasks[s.stencil];
+  if (!mask || !s.etch) return false;
+  for (let i = 0; i < s.etch.length; i++) if (mask[i]) s.scratched[i] = 1;
+  queueRender();
+  return true;
+}
+
+let renderQueued = false;
+function queueRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => { renderQueued = false; renderSim(); });
+}
+
+/** Per-pixel plate render: resist white / printed composite / scratched steel,
+ *  darkened by accumulated etch; diagonal hatch tint over the stencil while
+ *  the scratch tool is armed. */
+export function renderSim() {
+  const cv = $('simCanvas');
+  const s = state.sim;
+  if (!cv || !s.etch) return;
+  if (cv.width !== s.w || cv.height !== s.h) { cv.width = s.w; cv.height = s.h; }
+  const ctx = cv.getContext('2d');
+  const img = ctx.createImageData(s.w, s.h);
+  const d = img.data;
+  const mask = state.sim.tool === 'scratch' ? state.layerMasks[state.sim.stencil] : null;
+  const w = s.w;
+  for (let i = 0, p = 0; i < s.etch.length; i++, p += 4) {
+    let r, g, b;
+    if (s.scratched[i]) { r = STEEL[0]; g = STEEL[1]; b = STEEL[2]; }
+    else if (s.base) { r = s.base[i * 3]; g = s.base[i * 3 + 1]; b = s.base[i * 3 + 2]; }
+    else { r = g = b = 250; }
+    if (mask && mask[i] && (((i % w) + ((i / w) | 0)) % 7) < 2) { r = 205; g = 60; b = 60; }
+    const k = 1 - Math.min(1, s.etch[i]) * 0.88;
+    d[p] = r * k; d[p + 1] = g * k; d[p + 2] = b * k; d[p + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+/** Hatch preview card: the selected pass's mask as scratch-target hatching. */
+export function renderHatch() {
+  const cv = $('simHatchCanvas');
+  if (!cv) return;
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.fillStyle = '#f8f8fa';
+  ctx.fillRect(0, 0, W, H);
+  const mask = state.layerMasks[state.sim.stencil];
+  if (!mask) return;
+  const w = state.procWidth, h = state.procHeight;
+  const img = ctx.createImageData(W, H);
+  const d = img.data;
+  for (let y = 0; y < H; y++) {
+    const sy = Math.min(h - 1, Math.floor(y * h / H));
+    for (let x = 0; x < W; x++) {
+      const sx = Math.min(w - 1, Math.floor(x * w / W));
+      const p = (y * W + x) * 4;
+      if (mask[sy * w + sx]) {
+        const hatch = ((x + y) % 6) < 2;
+        d[p] = hatch ? 220 : 120; d[p + 1] = hatch ? 60 : 26; d[p + 2] = hatch ? 60 : 30; d[p + 3] = 255;
+      } else { d[p] = 248; d[p + 1] = 248; d[p + 2] = 250; d[p + 3] = 255; }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}

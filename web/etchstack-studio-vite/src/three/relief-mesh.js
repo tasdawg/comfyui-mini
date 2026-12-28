@@ -1,0 +1,164 @@
+/**
+ * Heightfield relief (D-20) — two sources, one mesh builder:
+ *   layers: the etch passes as terraces (pass 01 / outline deepest, background
+ *           at the plate surface), vertex colours carry each pass's layer colour;
+ *   depth:  the DA V2 depth map (developed floats) as smooth relief, coloured
+ *           through the panel's current colour map.
+ *
+ * Semantics: every source exposes `heightAt(t)` in **millimetres at scale 1**
+ * (negative = etched/sunk below the plate surface, positive = raised), and the
+ * builder multiplies by the Relief-depth slider. Etched areas sink by default —
+ * like a real acid bath — and the invert toggle flips the direction.
+ * The plate width in mm maps the source image onto a physical plate; the mesh
+ * segment count is tied to the app's Detail Resolution select.
+ */
+import { state } from '../state/state.js';
+import { developCached } from '../depth/develop.js';
+import { buildLut } from '../depth/colormaps.js';
+
+const STEEL = [148, 155, 164]; // unetched plate surface colour
+
+function hexRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/**
+ * Source descriptor for the current mode, or null when there is nothing to
+ * show yet (no quantized passes / no depth run).
+ * Fields: w, h, get(u,v)→t∈[0,1], heightAt(t)→mm@scale1, colorAt(t)→[r,g,b],
+ * flat (terrace shading vs smooth), label.
+ */
+export function reliefSource(mode) {
+  if (mode === 'sim') {
+    const s = state.sim;
+    if (!s.etch) return null;
+    const w = s.w, h = s.h;
+    // accumulated burn depth, clamped to 0..1 for the heightfield
+    const get = (u, v) => {
+      const x = Math.min(w - 1, Math.max(0, Math.round(u * (w - 1))));
+      const y = Math.min(h - 1, Math.max(0, Math.round(v * (h - 1))));
+      return Math.min(1, s.etch[y * w + x]);
+    };
+    const colorAt = t => [
+      STEEL[0] + (24 - STEEL[0]) * t,
+      STEEL[1] + (22 - STEEL[1]) * t,
+      STEEL[2] + (20 - STEEL[2]) * t,
+    ];
+    // etched bites sink below the plate surface; invert flips like the other sources
+    const inv = state.three3d.invert;
+    return {
+      w, h, get, colorAt, flat: false,
+      heightAt: t => (inv ? t : -t),
+      label: 'hand-etched sim (burn/scratch)',
+    };
+  }
+
+  if (mode === 'depth') {
+    const d = state.depth;
+    if (!d.raw) return null;
+    const dev = developCached(d.raw, d.w, d.h, d.develop, d.rawLo, d.rawHi);
+    const lut = buildLut(d.cmap);
+    const w = d.w, h = d.h;
+    const get = (u, v) => {
+      const x = Math.min(w - 1, Math.max(0, u * (w - 1)));
+      const y = Math.min(h - 1, Math.max(0, v * (h - 1)));
+      const x0 = Math.floor(x), y0 = Math.floor(y);
+      const x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1);
+      const fx = x - x0, fy = y - y0;
+      const a = dev[y0 * w + x0], b = dev[y0 * w + x1];
+      const c = dev[y1 * w + x0], e = dev[y1 * w + x1];
+      return (a + (b - a) * fx) * (1 - fy) + (c + (e - c) * fx) * fy;
+    };
+    const colorAt = v => {
+      const i = Math.max(0, Math.min(255, Math.round(v * 255))) * 3;
+      return [lut[i], lut[i + 1], lut[i + 2]];
+    };
+    // near = raised by default; invert flips. Centred on the mean height.
+    const inv = state.three3d.invert;
+    return {
+      w, h, get, colorAt, flat: false,
+      heightAt: t => (inv ? 0.5 - t : t - 0.5),
+      label: 'DA V2 depth map (developed)',
+    };
+  }
+
+  // layers — terraced etch passes
+  const q = state.quantized;
+  const N = state.layers.length;
+  if (!q || !N) return null;
+  const w = state.procWidth, h = state.procHeight;
+  const colors = state.layers.map(l => hexRgb(l.color));
+  const get = (u, v) => {
+    const x = Math.min(w - 1, Math.max(0, Math.round(u * (w - 1))));
+    const y = Math.min(h - 1, Math.max(0, Math.round(v * (h - 1))));
+    return q[y * w + x] / Math.max(1, N - 1);   // 0 = outline (deepest pass)
+  };
+  const colorAt = t => {
+    const stage = Math.round(t * (N - 1));
+    return stage < N - 1 ? colors[stage] : STEEL; // background = bare plate
+  };
+  // stage 0 (outline) etches deepest → sinks most; background stays at 0.
+  const inv = state.three3d.invert;
+  return {
+    w, h, get, colorAt, flat: true,
+    heightAt: t => (inv ? 1 - t : t - 1),   // t=0 → -1 (deepest), t=1 → 0
+    label: `etch passes (${N} terraces)`,
+  };
+}
+
+/** Heightfield segment count, tied to the Detail Resolution select. */
+export function reliefSegments() {
+  return Math.max(96, Math.min(384, Math.round(state.detailCap / 2)));
+}
+
+/**
+ * Build the relief plate mesh. `opts`: { plateW, depthMm, seg }.
+ * Returns a Mesh centred on the origin, plate surface at y=0, etched areas
+ * sinking below it (default).
+ */
+export function buildReliefMesh(THREE, src, opts) {
+  const { plateW, depthMm, seg } = opts;
+  const plateH = plateW * (src.h / src.w);
+  const geo = new THREE.PlaneGeometry(plateW, plateH, seg, seg);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  const count = pos.count;
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const u = x / plateW + 0.5;
+    const v = z / plateH + 0.5;
+    const t = src.get(u, v);                       // 0..1 source value
+    pos.setY(i, src.heightAt(t) * depthMm);        // mm, negative = sunk
+    const [r, g, b] = src.colorAt(t);
+    colors[i * 3] = r / 255;
+    colors[i * 3 + 1] = g / 255;
+    colors[i * 3 + 2] = b / 255;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    metalness: 0.15,
+    roughness: src.flat ? 0.9 : 0.65,
+    flatShading: src.flat,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.userData.plateW = plateW;
+  mesh.userData.plateH = plateH;
+  return mesh;
+}
+
+/** Low-res wireframe overlay for the relief (the wireframe-sheet homage). */
+export function buildWireframeOverlay(THREE, src, opts) {
+  const seg = Math.max(48, Math.min(160, Math.round(opts.seg / 2)));
+  const mesh = buildReliefMesh(THREE, src, { ...opts, seg });
+  mesh.material = new THREE.MeshBasicMaterial({
+    wireframe: true, color: 0x8fb4ff, transparent: true, opacity: 0.28,
+    depthTest: true,
+  });
+  mesh.position.y += 0.06; // avoid z-fighting with the solid surface
+  mesh.userData.isOverlay = true;
+  return mesh;
+}

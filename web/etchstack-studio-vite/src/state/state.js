@@ -99,5 +99,21 @@ export const state = {
     showKnife: true,       // reference knife laid on the relief plate
     wireframe: false,      // wireframe overlay on the relief (wireframe-sheet homage)
     invert: false          // flip relief direction (etched sinks ↔ rises)
+  },
+
+  /* Hand-etch simulator (D-23). Pixel fields at proc resolution:
+     base = printed composite RGB (null = white resist plate),
+     etch = accumulated burn depth (Float32, 0..1.6, repeats deepen),
+     scratched = exposed-metal mask (Uint8). */
+  sim: {
+    tool: 'burn',   // 'burn' | 'scratch'
+    volts: 12,
+    amps: 4,
+    stencil: 0,
+    w: 0,
+    h: 0,
+    base: null,
+    etch: null,
+    scratched: null
   }
 };
