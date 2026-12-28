@@ -35,11 +35,16 @@ export function reliefSource(mode) {
     const s = state.sim;
     if (!s.etch) return null;
     const w = s.w, h = s.h;
-    // accumulated burn depth, clamped to 0..1 for the heightfield
+    // accumulated burn depth, clamped to 0..1 for the heightfield.
+    // D-39: paint is an absolute resist — the relief reads 0 under paint even
+    // if a bite accumulated there before the ink went down (or a history
+    // snapshot restored one), so the 3D never shows a burn through the paint.
     const get = (u, v) => {
       const x = Math.min(w - 1, Math.max(0, Math.round(u * (w - 1))));
       const y = Math.min(h - 1, Math.max(0, Math.round(v * (h - 1))));
-      return Math.min(1, s.etch[y * w + x]);
+      const i = y * w + x;
+      if (s.paintMask && s.paintMask[i]) return 0;
+      return Math.min(1, s.etch[i]);
     };
     const colorAt = t => [
       STEEL[0] + (24 - STEEL[0]) * t,
@@ -169,12 +174,15 @@ export function buildReliefMesh(THREE, src, opts) {
     const u = x / plateW + 0.5;
     const v = z / plateH + 0.5;
     const t = src.get(u, v);                       // 0..1 source value
-    // D-35: plate burn overlays the source as an extra sink (realtime sync)
+    // D-35: plate burn overlays the source as an extra sink (realtime sync).
+    // D-39: paint is resist — the overlay bite reads 0 under paint too.
     let bite = 0;
     if (etch && etch.etch && ew > 1 && eh > 1) {
       const ex = Math.min(ew - 1, Math.max(0, Math.round(u * (ew - 1))));
       const ey = Math.min(eh - 1, Math.max(0, Math.round(v * (eh - 1))));
-      bite = Math.min(1, etch.etch[ey * ew + ex]) * 0.6;
+      const ei = ey * ew + ex;
+      const painted = etch.paintMask && etch.paintMask[ei];
+      bite = painted ? 0 : Math.min(1, etch.etch[ei]) * 0.6;
     }
     pos.setY(i, src.heightAt(t) * depthMm - bite * depthMm);   // mm, negative = sunk
     const [r, g, b] = src.colorAt(t);
