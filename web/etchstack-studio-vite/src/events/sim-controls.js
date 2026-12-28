@@ -123,6 +123,24 @@ export function initSimControls() {
     renderSim();
   });
 
+  /* ---------- D-39: hatch preview show/hide ---------- */
+  const hatchToggle = $('simHatchToggle');
+  if (hatchToggle) {
+    const refreshHatchToggle = () => {
+      const cv = $('simHatchCanvas');
+      if (cv) cv.hidden = !state.sim.hatchVisible;
+      hatchToggle.textContent = state.sim.hatchVisible ? '👁' : '—';
+      hatchToggle.classList.toggle('off', !state.sim.hatchVisible);
+      hatchToggle.title = state.sim.hatchVisible ? 'Hide the hatch preview' : 'Show the hatch preview';
+    };
+    hatchToggle.addEventListener('click', () => {
+      state.sim.hatchVisible = !state.sim.hatchVisible;
+      refreshHatchToggle();
+      if (state.sim.hatchVisible) renderHatch();
+    });
+    refreshHatchToggle();
+  }
+
   /* ---------- sidebar: action buttons ---------- */
   $('simAutoScratch').addEventListener('click', () => {
     if (autoScratchHatch()) {

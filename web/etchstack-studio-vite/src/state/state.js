@@ -152,6 +152,7 @@ export const state = {
     brushSize: 26,
     paintColor: '#ff2d55',
     splitPct: 50,   // horizontal split between the plate pane and the 3D pane
+    hatchVisible: true,   // D-39: show/hide the hatch preview card
     w: 0,
     h: 0,
     base: null,

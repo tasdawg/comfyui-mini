@@ -84,6 +84,7 @@ export function renderLayerStack() {
         <button class="icon-btn ${isSolo ? 'active' : ''}" data-solo="${idx}">B&amp;W</button>
         <button class="icon-btn ${layer.graded ? 'active' : ''}" data-grade="${idx}" title="Per-layer tone &amp; relief">Grade</button>
         <button class="icon-btn ${layer.visible ? '' : 'off'}" data-vis="${idx}">${layer.visible ? '👁' : '✕'}</button>
+        <button class="icon-btn ${idx === state.sim.stencil ? 'active' : ''}" data-pass="${idx}" title="Project this layer as the simulator stencil pass — scratch stays inside its mask">⚡</button>
         <button class="icon-btn" data-dl="${idx}">↓</button>
       </div>
       <canvas class="layer-thumb" title="Pass mask — ${state.dither === 'artist' ? 'artist pass' : 'threshold pass'}"></canvas>

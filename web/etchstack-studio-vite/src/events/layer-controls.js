@@ -21,7 +21,9 @@
 import { $ } from '../utils/dom.js';
 import { state } from '../state/state.js';
 import { clamp } from '../utils/math.js';
+import { showToast } from '../ui/toast.js';
 import { debouncedPipeline } from '../core/pipeline.js';
+import { projectStencilPass } from '../sim/etch-sim.js';
 import { renderMainCanvas } from '../render/main-canvas.js';
 import { renderHistogram } from '../render/histogram.js';
 import { renderLayerStack } from '../render/layer-stack.js';
@@ -65,6 +67,18 @@ export function initLayerControls() {
     const dlBtn = e.target.closest('[data-dl]');
     if (dlBtn) {
       exportSingleLayerPng(Number(dlBtn.dataset.dl));
+      return;
+    }
+    // D-39: project this layer as the simulator's stencil pass
+    const passBtn = e.target.closest('[data-pass]');
+    if (passBtn) {
+      const projected = projectStencilPass(Number(passBtn.dataset.pass));
+      if (projected >= 0) {
+        const sel = $('simStencil');
+        if (sel) sel.value = String(projected);
+        showToast(`PASS ${String(projected + 1).padStart(2, '0')} projected — scratch stays inside its mask.`);
+        renderLayerStack();   // refresh the ⚡ active markers
+      }
       return;
     }
     const gradeBtn = e.target.closest('[data-grade]');

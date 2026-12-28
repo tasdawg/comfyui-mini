@@ -111,21 +111,33 @@ function brushDisc(cx, cy, r, fn) {
   }
 }
 
-/** Burn brush: rate scaled by the volt × amp setting. Diminishing but
- *  cumulative — re-biting keeps deepening toward the cap. */
+/** Burn brush: rate scaled by the volt × amp setting — the higher the meters,
+ *  the darker the bite — and cumulative with diminishing returns. D-39: paint
+ *  is resist; the burn NEVER bites paint. Scratched (bare) metal bites faster. */
 export function burnAt(cx, cy) {
   const s = state.sim;
   const power = (s.volts / 30) * (s.amps / 10);   // 0..1
   if (power <= 0) return;
   brushDisc(cx, cy, s.brushSize, (i, fall) => {
-    s.etch[i] = Math.min(1.6, s.etch[i] + 0.06 * power * fall * (1 - s.etch[i] * 0.5));
+    if (s.paintMask[i]) return;                   // D-39: paint stops the etch
+    const bare = s.scratched[i] ? 1.8 : 1;        // exposed metal bites faster
+    const rate = 0.04 + 0.16 * power;             // meters drive the darkness
+    s.etch[i] = Math.min(1.6, s.etch[i] + rate * fall * bare * (1 - s.etch[i] * 0.5));
   });
   queueRender();
 }
 
-/** Scratch brush: clears the resist to expose metal (etched bites stay). */
+/** Scratch brush: clears the resist to expose metal (etched bites stay).
+ *  D-39: two hard rules — never scratch away paint, and never scratch outside
+ *  the projected layer mask (the mask is the template; stay within the lines). */
 export function scratchAt(cx, cy) {
-  brushDisc(cx, cy, state.sim.brushSize, i => { state.sim.scratched[i] = 1; });
+  const s = state.sim;
+  const mask = activeMask();
+  brushDisc(cx, cy, s.brushSize, i => {
+    if (s.paintMask[i]) return;                   // paint stays put
+    if (mask && !mask[i]) return;                 // outside the projected mask — no scratch
+    s.scratched[i] = 1;
+  });
   queueRender();
 }
 
@@ -154,6 +166,18 @@ function activeMask() {
   const masks = state.layerMasks;
   if (!masks.length) return null;
   return masks[Math.min(Math.max(0, state.sim.stencil), masks.length - 1)];
+}
+
+/** D-39: project a tab-1 layer as the simulator's stencil pass — its mask
+ *  becomes the scratch template (hatch preview + the within-the-lines rule).
+ *  Returns the projected index, or -1 when there are no masks yet. */
+export function projectStencilPass(idx) {
+  const masks = state.layerMasks;
+  if (!masks.length) return -1;
+  state.sim.stencil = Math.min(Math.max(0, idx), masks.length - 1);
+  renderHatch();
+  renderSim();
+  return state.sim.stencil;
 }
 
 /** D-35: the pass's OWN band — its mask minus the previous pass's mask
@@ -188,7 +212,8 @@ export function autoScratchHatch() {
   const s = state.sim;
   const band = passBand(state.sim.stencil);
   if (!band || !s.etch) return false;
-  for (let i = 0; i < band.length; i++) if (band[i]) s.scratched[i] = 1;
+  // D-39: auto-scratch obeys the same rules — paint is never scratched away
+  for (let i = 0; i < band.length; i++) if (band[i] && !s.paintMask[i]) s.scratched[i] = 1;
   queueRender();
   return true;
 }
@@ -225,7 +250,8 @@ export function etchPass(idx) {
   // D-34: with the ultra chain armed the bite is depth-modulated — deep, flat
   // background (low field height) takes the most metal, raised form less.
   const ultra = state.ultra.on && state.ultra.field;
-  for (let i = 0; i < mask.length; i++) if (!mask[i]) {
+  for (let i = 0; i < mask.length; i++) if (!mask[i] && !s.paintMask[i]) {
+    // D-39: paint is resist — the bath can't bite painted pixels either
     const room = ultra ? 0.25 + 0.75 * (1 - ultraAtProc(i, s.w, s.h)) : 1;
     s.etch[i] = Math.min(1.6, s.etch[i] + 0.45 * power * room * (1 - s.etch[i] * 0.5));
   }
@@ -260,17 +286,21 @@ export function renderSim() {
     else if (s.base) { r = s.base[i * 3]; g = s.base[i * 3 + 1]; b = s.base[i * 3 + 2]; }
     else { r = g = b = 250; }
     if (mask && !mask[i] && (((i % w) + ((i / w) | 0)) % 7) < 2) { r = 205; g = 60; b = 60; }
-    const k = 1 - Math.min(1, s.etch[i]) * 0.88;
+    // D-39: paint is resist — the etch field can never darken paint; scratched
+    // steel and resist do darken with accumulated bite.
+    const k = s.paintMask[i] ? 1 : 1 - Math.min(1, s.etch[i]) * 0.88;
     d[p] = r * k; d[p + 1] = g * k; d[p + 2] = b * k; d[p + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
   renderHatch(); // keep the preview card in sync with the mask on every repaint
 }
 
-/** Hatch preview card: the selected pass's mask as scratch-target hatching. */
+/** Hatch preview card: the selected pass's mask as scratch-target hatching.
+ *  Hidden while the preview is toggled off (D-39). */
 export function renderHatch() {
   const cv = $('simHatchCanvas');
   if (!cv) return;
+  if (!state.sim.hatchVisible) return;
   const ctx = cv.getContext('2d');
   const W = cv.width, H = cv.height;
   ctx.fillStyle = '#f8f8fa';
