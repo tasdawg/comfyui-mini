@@ -113,13 +113,17 @@ function brushDisc(cx, cy, r, fn) {
 
 /** Burn brush: rate scaled by the volt × amp setting — the higher the meters,
  *  the darker the bite — and cumulative with diminishing returns. D-39: paint
- *  is resist; the burn NEVER bites paint. Scratched (bare) metal bites faster. */
+ *  is resist; the burn NEVER bites paint. Scratched (bare) metal bites faster.
+ *  D-39b: the burn obeys the projected stencil mask too — same template rule
+ *  as scratch, stay within the lines (the red hatch marks the blocked zone). */
 export function burnAt(cx, cy) {
   const s = state.sim;
   const power = (s.volts / 30) * (s.amps / 10);   // 0..1
   if (power <= 0) return;
+  const mask = activeMask();
   brushDisc(cx, cy, s.brushSize, (i, fall) => {
     if (s.paintMask[i]) return;                   // D-39: paint stops the etch
+    if (mask && !mask[i]) return;                 // D-39b: outside the lines — no bite
     const bare = s.scratched[i] ? 1.8 : 1;        // exposed metal bites faster
     const rate = 0.04 + 0.16 * power;             // meters drive the darkness
     s.etch[i] = Math.min(1.6, s.etch[i] + rate * fall * bare * (1 - s.etch[i] * 0.5));
@@ -277,7 +281,9 @@ export function renderSim() {
   const ctx = cv.getContext('2d');
   const img = ctx.createImageData(s.w, s.h);
   const d = img.data;
-  const mask = state.sim.tool === 'scratch' ? activeMask() : null;
+  // D-39b: both template-gated tools (scratch AND burn) show the red
+  // blocked-zone hatch outside the projected mask while armed.
+  const mask = (state.sim.tool === 'scratch' || state.sim.tool === 'burn') ? activeMask() : null;
   const w = s.w;
   for (let i = 0, p = 0; i < s.etch.length; i++, p += 4) {
     let r, g, b;
