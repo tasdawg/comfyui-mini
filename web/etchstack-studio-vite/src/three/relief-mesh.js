@@ -16,7 +16,7 @@ import { state } from '../state/state.js';
 import { developCached } from '../depth/develop.js';
 import { buildLut } from '../depth/colormaps.js';
 
-const STEEL = [148, 155, 164]; // unetched plate surface colour
+const STEEL = [104, 110, 118]; // unetched plate surface colour (dark steel, D-25)
 
 function hexRgb(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -125,6 +125,9 @@ export function buildReliefMesh(THREE, src, opts) {
   const pos = geo.attributes.position;
   const count = pos.count;
   const colors = new Float32Array(count * 3);
+  // three.js reads the color attribute as LINEAR — convert our sRGB palette
+  // so mid-greys don't wash out to white under the lights (D-25)
+  const lin = v => Math.pow(v / 255, 2.2);
   for (let i = 0; i < count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
     const u = x / plateW + 0.5;
@@ -132,16 +135,19 @@ export function buildReliefMesh(THREE, src, opts) {
     const t = src.get(u, v);                       // 0..1 source value
     pos.setY(i, src.heightAt(t) * depthMm);        // mm, negative = sunk
     const [r, g, b] = src.colorAt(t);
-    colors[i * 3] = r / 255;
-    colors[i * 3 + 1] = g / 255;
-    colors[i * 3 + 2] = b / 255;
+    // brushed-steel grain: cheap per-vertex hash, ±5% luminance streaks
+    const hsh = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
+    const n = 1 + ((hsh - Math.floor(hsh)) - 0.5) * 0.10;
+    colors[i * 3] = lin(r) * n;
+    colors[i * 3 + 1] = lin(g) * n;
+    colors[i * 3 + 2] = lin(b) * n;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    metalness: 0.15,
-    roughness: src.flat ? 0.9 : 0.65,
+    metalness: 0.85,           // real-metal response under the IBL (D-25)
+    roughness: src.flat ? 0.7 : 0.32,
     flatShading: src.flat,
   });
   const mesh = new THREE.Mesh(geo, mat);
