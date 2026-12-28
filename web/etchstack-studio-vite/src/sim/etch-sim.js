@@ -156,30 +156,54 @@ function activeMask() {
   return masks[Math.min(Math.max(0, state.sim.stencil), masks.length - 1)];
 }
 
-/** One-shot: scratch the whole hatch of the selected stencil away.
- *  D-27: the pass bites the COMPLEMENT of its mask — the background side —
- *  so the background ends up the deepest etched area and the subject stands. */
+/** D-35: the pass's OWN band — its mask minus the previous pass's mask
+ *  (`mask_i & !mask_{i-1}`). In cumulative mode the nested masks make this the
+ *  ring between the two cutoffs (pass 01 inks the subject/outline, the last
+ *  pass the outermost wash); in isolated mode the masks are already disjoint,
+ *  so the band is the mask itself. Painting / scratching the band instead of
+ *  the whole complement is what lets every layer stay visible as the sequence
+ *  burns layer-by-layer over the next — the etch field still bites the
+ *  complement (D-27), so the background ends up the deepest bitten area. */
+export function passBand(idx) {
+  const masks = state.layerMasks;
+  const N = state.layers.length;
+  if (!masks.length || !N) return null;
+  const i0 = Math.min(Math.max(0, idx), masks.length - 1);
+  const cur = masks[i0];
+  const prev = i0 > 0 ? masks[i0 - 1] : null;
+  const band = new Uint8Array(cur.length);
+  for (let i = 0; i < band.length; i++) {
+    if (!cur[i]) continue;                     // outside this pass's mask
+    if (prev && prev[i]) continue;             // deeper pass owns it already
+    band[i] = 1;
+  }
+  return band;
+}
+
+/** One-shot: scratch the pass's band away.
+ *  D-35: the band (not the whole complement) so earlier layers' work stays
+ *  visible when the sequence burns layer-by-layer; D-27 still holds for the
+ *  etch field — the background ends up the deepest bitten area. */
 export function autoScratchHatch() {
   const s = state.sim;
-  const mask = activeMask();
-  if (!mask || !s.etch) return false;
-  for (let i = 0; i < s.etch.length; i++) if (!mask[i]) s.scratched[i] = 1;
+  const band = passBand(state.sim.stencil);
+  if (!band || !s.etch) return false;
+  for (let i = 0; i < band.length; i++) if (band[i]) s.scratched[i] = 1;
   queueRender();
   return true;
 }
 
-/** Paint step: flood the pass's bite area (mask complement, D-27) with the
- *  layer's ink colour. */
+/** Paint step: lay the layer's ink on its OWN band (D-35) so each pass reads
+ *  as its own ring on the plate instead of overwriting the previous passes. */
 export function paintPass(idx) {
   const s = state.sim;
-  const masks = state.layerMasks;
-  if (!masks.length || !s.paint) return false;
-  const i0 = Math.min(Math.max(0, idx), masks.length - 1);
-  const mask = masks[i0];
+  const band = passBand(idx);
+  if (!band || !s.paint) return false;
+  const i0 = Math.min(Math.max(0, idx), state.layers.length - 1);
   const layer = state.layers[i0];
-  if (!mask || !layer) return false;
+  if (!layer) return false;
   const [r, g, b] = hexRgb(layer.color);
-  for (let i = 0; i < mask.length; i++) if (!mask[i]) {
+  for (let i = 0; i < band.length; i++) if (band[i]) {
     const p = i * 3;
     s.paint[p] = r; s.paint[p + 1] = g; s.paint[p + 2] = b;
     s.paintMask[i] = 1;

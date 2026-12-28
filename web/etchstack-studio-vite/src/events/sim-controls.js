@@ -25,15 +25,18 @@ import {
 } from '../sim/etch-sim.js';
 import { pushHistory, resetHistory, initSimHistory } from '../sim/history.js';
 
-/* Live 3D sync — debounced so a continuous drag rebuilds once, 280 ms after
-   the last bite; the camera is never re-framed mid-etch (reframe: false). */
+/* Live 3D sync — debounced so a continuous drag rebuilds once, 160 ms after
+   the last bite; the camera is never re-framed mid-etch (reframe: false).
+   D-35: every design source syncs — the plate's etch field overlays the
+   relief as a sink on top of depth/ultra sources, so burning on the plate
+   grows the 3D etch in real time whatever the source is. */
 let syncTimer = 0;
 function queue3DSync() {
-  if (!is3DReady() || state.three3d.mode !== 'sim') return;
+  if (!is3DReady()) return;
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => {
-    if (is3DReady() && state.three3d.mode === 'sim') rebuild3D({ reframe: false });
-  }, 280);
+    if (is3DReady()) rebuild3D({ reframe: false });
+  }, 160);
 }
 
 export function initSimControls() {
@@ -175,19 +178,21 @@ export function initSimControls() {
       setAutoStatus('PRINT — composite onto plate');
       await wait(380);
       const N = state.layers.length;
-      // D-27: the sequence runs in the opposite direction — the inclusive
-      // (background-biting) passes first, so the background ends up deepest
-      for (let i = N - 1; i >= 0; i--) {
+      // D-35: burn each layer one by one, PASS 01 (deepest) first, each pass's
+      // ink on its own band over the previous — and sync the 3D after every
+      // step so the depth relief grows live while the sequence runs.
+      for (let i = 0; i < N; i++) {
         state.sim.stencil = i;
         refreshStencil();
         renderHatch();
-        for (const action of ['paint', 'scratch', 'etch']) {
+        for (const action of ['paint', 'etch']) {
           setAutoStatus(`PASS ${String(i + 1).padStart(2, '0')} · ${STEP_LABEL[action]}`);
           runStep(action);
-          await wait(380);
+          queue3DSync();
+          await wait(320);
         }
       }
-      setAutoStatus(`WHOLE IMAGE done — ${N} passes etched`);
+      setAutoStatus(`WHOLE IMAGE done — ${N} passes etched layer by layer`);
       showToast('Whole image etched — check the 2D plate and the 3D relief.');
       pushHistory('Whole image run');
     } finally {

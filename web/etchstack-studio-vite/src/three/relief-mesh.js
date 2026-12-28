@@ -145,12 +145,15 @@ export function reliefSegments() {
 }
 
 /**
- * Build the relief plate mesh. `opts`: { plateW, depthMm, seg }.
+ * Build the relief plate mesh. `opts`: { plateW, depthMm, seg, etch }.
+ * `etch` (D-35) is the hand-etch plate state (state.sim) — when given, the
+ * accumulated burn field sinks the mesh in real time on top of whatever source
+ * is showing, so plate bites grow the depth relief live in every mode.
  * Returns a Mesh centred on the origin, plate surface at y=0, etched areas
  * sinking below it (default).
  */
 export function buildReliefMesh(THREE, src, opts) {
-  const { plateW, depthMm, seg } = opts;
+  const { plateW, depthMm, seg, etch } = opts;
   const plateH = plateW * (src.h / src.w);
   const geo = new THREE.PlaneGeometry(plateW, plateH, seg, seg);
   geo.rotateX(-Math.PI / 2);
@@ -160,12 +163,20 @@ export function buildReliefMesh(THREE, src, opts) {
   // three.js reads the color attribute as LINEAR — convert our sRGB palette
   // so mid-greys don't wash out to white under the lights (D-25)
   const lin = v => Math.pow(v / 255, 2.2);
+  const ew = etch ? etch.w : 0, eh = etch ? etch.h : 0;
   for (let i = 0; i < count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
     const u = x / plateW + 0.5;
     const v = z / plateH + 0.5;
     const t = src.get(u, v);                       // 0..1 source value
-    pos.setY(i, src.heightAt(t) * depthMm);        // mm, negative = sunk
+    // D-35: plate burn overlays the source as an extra sink (realtime sync)
+    let bite = 0;
+    if (etch && etch.etch && ew > 1 && eh > 1) {
+      const ex = Math.min(ew - 1, Math.max(0, Math.round(u * (ew - 1))));
+      const ey = Math.min(eh - 1, Math.max(0, Math.round(v * (eh - 1))));
+      bite = Math.min(1, etch.etch[ey * ew + ex]) * 0.6;
+    }
+    pos.setY(i, src.heightAt(t) * depthMm - bite * depthMm);   // mm, negative = sunk
     const [r, g, b] = src.colorAt(t);
     // brushed-steel grain: cheap per-vertex hash, ±5% luminance streaks
     const hsh = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;

@@ -120,11 +120,14 @@ export function rebuild3D(opts = {}) {
     const label = KNIFE_VARIANTS.find(v => v.id === t3.knife);
     setStatus(`Knife preview — ${(label && label.label) || t3.knife} · design: ${src.label} · relief ±${(Math.min(t3.depthMm, 4) * 0.5).toFixed(1)} mm on the flats`);
   } else {
+    // D-35: on non-sim sources the hand-etched plate overlays the relief as a
+    // live sink (sim mode already IS the plate field — no double count)
+    const plate = t3.mode !== 'sim' && state.sim.etch ? state.sim : null;
     const mesh = buildReliefMesh(THREE, src, {
-      plateW: t3.plateMm, depthMm: t3.depthMm, seg: reliefSegments(),
+      plateW: t3.plateMm, depthMm: t3.depthMm, seg: reliefSegments(), etch: plate,
     });
     root.add(mesh);
-    if (t3.wireframe) root.add(buildWireframeOverlay(THREE, src, { plateW: t3.plateMm, depthMm: t3.depthMm, seg: reliefSegments() }));
+    if (t3.wireframe) root.add(buildWireframeOverlay(THREE, src, { plateW: t3.plateMm, depthMm: t3.depthMm, seg: reliefSegments(), etch: plate }));
     if (t3.showKnife) {
       const knife = buildKnife(THREE, t3.knife);
       placeReferenceKnife(THREE, knife, t3.depthMm, t3.invert);
