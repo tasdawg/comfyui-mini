@@ -212,3 +212,47 @@
   background: linear-gradient(90deg, #f59e0b, #ef4444);
   transition: width 0.15s ease;
 }
+
+/* 3D relief overlay on the first section (D-28) — floating window anchored
+   inside .canvas-stage (position: relative); own renderer, on-demand draw. */
+.overlay3d {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 302px;
+  max-width: calc(100% - 24px);
+  background: rgba(9, 9, 11, 0.92);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+  z-index: 6;
+  overflow: hidden;
+  backdrop-filter: blur(6px);
+}
+.overlay3d-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 6px 10px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-1);
+  border-bottom: 1px solid var(--border);
+}
+.overlay3d canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.overlay3d-status {
+  padding: 5px 10px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--text-2);
+  border-top: 1px solid var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

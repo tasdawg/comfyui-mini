@@ -162,6 +162,7 @@
             <span class="badge" id="canvasZoomBadge">100%</span>
             <button class="btn sm" id="canvasZoomIn" title="Zoom in">+</button>
             <button class="btn sm" id="canvasZoomFit" title="Reset view / fit canvas">Fit</button>
+            <button class="btn sm" id="overlay3dBtn" aria-pressed="false" title="Toggle the live 3D relief overlay">3D</button>
           </div>
         </div>
 
@@ -169,6 +170,14 @@
           <div class="stage-row">
             <div class="canvas-stage" id="canvasStage">
               <canvas id="mainCanvas"></canvas>
+              <div class="overlay3d" id="overlay3dPanel" hidden>
+                <div class="overlay3d-head">
+                  <span>3D relief overlay</span>
+                  <button class="icon-btn" id="overlay3dClose" title="Close overlay" aria-label="Close overlay">×</button>
+                </div>
+                <canvas id="overlay3dCanvas" width="300" height="210"></canvas>
+                <div class="overlay3d-status" id="overlay3dStatus"></div>
+              </div>
             </div>
 
             <!-- DEPTH COLUMN (D-18): Depth Anything V2 Small, in-browser -->

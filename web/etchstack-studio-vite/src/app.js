@@ -23,6 +23,7 @@ import { initSidebarToggles } from './events/sidebar-toggle.js';
 import { initDepthControls } from './events/depth-controls.js';
 import { initView3DControls } from './events/view3d-controls.js';
 import { initSimControls } from './events/sim-controls.js';
+import { initOverlayControls } from './events/overlay-controls.js';
 import { loadDefaultSample } from './core/default-sample.js';
 
 export function bootstrap() {
@@ -45,6 +46,7 @@ export function bootstrap() {
   initDepthControls();
   initView3DControls();
   initSimControls();
+  initOverlayControls();
 
   loadDefaultSample();
 }
