@@ -19,7 +19,6 @@ import { renderHistogram } from '../render/histogram.js';
 import { renderLayerStack } from '../render/layer-stack.js';
 import { renderTutorial } from '../render/tutorial.js';
 import { buildTrace } from '../trace/build-svg.js';
-import { updateOverlay3D } from '../three/overlay3d.js';
 
 function syncRepaintArray() {
   const needed = Math.max(0, state.layers.length - 1);
@@ -37,7 +36,6 @@ export function runPipeline(rebuildStack = false) {
   renderTutorial();
   setStatusDims();
   if (rebuildStack) renderLayerStack();
-  updateOverlay3D();   // D-28: keep the tab-1 3D overlay live while editing
   if ($('view-svg').classList.contains('active')) buildTrace();
 }
 

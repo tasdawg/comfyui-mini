@@ -39,6 +39,18 @@ export const state = {
   /* Tab 1 canvas viewport pan/zoom (mirrors the trace viewport's zoom/panX/panY) */
   canvasView: { zoom: 1, panX: 0, panY: 0 },
 
+  /* Layer draw/erase edits (D-29). One Uint8Array per layer at proc
+     resolution: 0 = untouched, 1 = forced ink (mask on), 2 = forced erase
+     (mask off). Applied on top of the sliced masks every pipeline run. */
+  layerEdits: [],
+  drawMode: false,
+  drawTool: 'ink',        // 'ink' | 'erase'
+  drawLayer: 0,           // layer index the brush targets
+  drawBrush: 14,          // brush radius in canvas pixels
+
+  /* Etch bench embedded into tab 1 via the 3D button (D-29) */
+  benchEmbedded: false,
+
   repaintBetween: [true, true, true],
   layers: [
     { id: 1, threshold: 64,  floor: 0,   graded: false, grade: { brightness: 0, contrast: 18, gamma: 1, edge: 0, smooth: 0, invert: false }, color: '#ff2d55', visible: true, opacity: 1.0 },

@@ -213,46 +213,48 @@
   transition: width 0.15s ease;
 }
 
-/* 3D relief overlay on the first section (D-28) — floating window anchored
-   inside .canvas-stage (position: relative); own renderer, on-demand draw. */
-.overlay3d {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  width: 302px;
-  max-width: calc(100% - 24px);
-  background: rgba(9, 9, 11, 0.92);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
-  z-index: 6;
-  overflow: hidden;
-  backdrop-filter: blur(6px);
-}
-.overlay3d-head {
+/* Draw / erase bar on the first section (D-29) — sits between the stage bar
+   and the scroll area, visible only while ✏ Draw mode is armed. */
+.draw-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 6px 8px 6px 10px;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-1);
+  flex-shrink: 0;
+}
+.draw-bar .seg { flex-shrink: 0; }
+.draw-mini {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-family: var(--mono);
   font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-1);
-  border-bottom: 1px solid var(--border);
-}
-.overlay3d canvas {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-.overlay3d-status {
-  padding: 5px 10px;
-  font-family: var(--mono);
-  font-size: 9.5px;
   color: var(--text-2);
-  border-top: 1px solid var(--border);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.draw-mini select { width: 74px; }
+.draw-mini input[type="range"] { width: 110px; }
+.draw-mini b { color: var(--text-1); min-width: 20px; text-align: right; }
+
+/* While draw mode is on the canvas is a paint surface, not a pan target. */
+.canvas-stage.draw-mode { cursor: crosshair; }
+.canvas-stage.draw-mode #mainCanvas { cursor: crosshair; }
+
+/* Etch bench embedded into tab 1 (D-29) — the card keeps its bench layout
+   but sits in the stage column with a sane fixed height instead of the
+   workbench's flex stretch. */
+.stage-scroll .view3d-main.embedded {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+.stage-scroll .view3d-main.embedded .sim-split {
+  flex: 0 0 auto;
+  min-height: 380px;
+}
+.stage-scroll .card.embedded {
+  flex: 0 0 auto;
 }

@@ -24,9 +24,10 @@ export function initCanvasViewport() {
     applyCanvasTransform();
   }, { passive: false });
 
-  // --- Drag to pan (source 2308–2310) ---
+  // --- Drag to pan (source 2308–2310) — suppressed while drawing (D-29) ---
   cvp.addEventListener('mousedown', e => {
     if (e.shiftKey) return; // Shift stays reserved for the original-vs-stencil scrub
+    if (state.drawMode) return; // D-29: drag paints, not pans
     cvDrag = true;
     cvSx = e.clientX - state.canvasView.panX;
     cvSy = e.clientY - state.canvasView.panY;
