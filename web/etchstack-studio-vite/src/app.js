@@ -24,6 +24,7 @@ import { initUltraControls } from './events/ultra-controls.js';
 import { initView3DControls } from './events/view3d-controls.js';
 import { initSimControls } from './events/sim-controls.js';
 import { initDrawControls } from './events/draw-controls.js';
+import { initAiControls } from './events/ai-controls.js';
 import { show3DView } from './three/view3d.js';
 import { loadDefaultSample } from './core/default-sample.js';
 
@@ -48,6 +49,7 @@ export function bootstrap() {
   initView3DControls();
   initSimControls();
   initDrawControls();
+  initAiControls();
 
   loadDefaultSample();
   // D-32: the bench lives in tab 1 now — boot its 3D pane right away

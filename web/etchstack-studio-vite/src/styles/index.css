@@ -1,0 +1,16 @@
+/* Style entry — import order mirrors the source cascade (tokens → base → layout →
+   controls → sequence → histogram → layers → tutorial → overlays → responsive).
+   Each selector lives in exactly one file, so cross-file order cannot change results. */
+@import './tokens.css';
+@import './base.css';
+@import './layout.css';
+@import './controls.css';
+@import './sequence.css';
+@import './histogram.css';
+@import './layers.css';
+@import './tutorial.css';
+@import './trace.css';
+@import './view3d.css';
+@import './ai.css';
+@import './overlays.css';
+@import './responsive.css';

@@ -233,6 +233,29 @@
             <div class="hist-list" id="simHistoryList"></div>
           </div>
         </div>
+        <!-- D-38: AI Style Agent — qwen-image-2.1 prompt design + generation -->
+        <div class="card" id="aiCard">
+          <div class="card-head">
+            <span class="card-title">AI Style Agent</span>
+            <span class="badge" id="aiStatusBadge">idle</span>
+            <button class="icon-btn" id="aiSettingsBtn" title="AI settings — endpoint, models, system prompt">⚙</button>
+          </div>
+          <div class="note">The agent reads the loaded image + depth map, explains it, and designs <strong>Qwen-Image 2.1</strong> prompts: <strong>line art</strong> (clean contours) and <strong>shaded art</strong> (pure-black main shadows), then renders them through your OpenAI-compatible backend.</div>
+          <button class="btn primary" id="aiDesignBtn">✦ Explain image &amp; design prompts</button>
+          <div id="aiResult" hidden>
+            <div class="ai-desc" id="aiDescription"></div>
+            <div class="ai-style-block">
+              <div class="ai-style-head"><span>Line art prompts</span><button class="btn sm" id="aiGenLineBtn">⬒ Generate</button></div>
+              <div id="aiLinePrompts"></div>
+            </div>
+            <div class="ai-style-block">
+              <div class="ai-style-head"><span>Shaded art prompts</span><button class="btn sm" id="aiGenShadeBtn">⬒ Generate</button></div>
+              <div id="aiShadePrompts"></div>
+            </div>
+            <button class="btn" id="aiGenAllBtn">⬒ Generate everything</button>
+          </div>
+          <div class="ai-results" id="aiResults"></div>
+        </div>
       </aside>
 
       <!-- CENTER CANVAS + SEQUENCE STRIP -->
@@ -569,6 +592,61 @@
     </div>
   </section>
 
+</div>
+
+<!-- D-38: AI settings popup — endpoint, models, system-prompt fine-tuning -->
+<div class="ai-modal-backdrop" id="aiSettingsModal" hidden>
+  <div class="ai-modal" role="dialog" aria-modal="true" aria-label="AI settings">
+    <div class="ai-modal-head">
+      <span class="card-title">AI Settings</span>
+      <button class="icon-btn" id="aiSettingsClose" aria-label="Close settings">✕</button>
+    </div>
+    <div class="ai-modal-body">
+      <div class="ctrl">
+        <label for="aiSetBaseUrl">API base URL (OpenAI-compatible)</label>
+        <input type="text" id="aiSetBaseUrl" placeholder="http://127.0.0.1:8080/v1" />
+      </div>
+      <div class="ctrl">
+        <label for="aiSetApiKey">API key</label>
+        <input type="text" id="aiSetApiKey" placeholder="nulled" />
+      </div>
+      <div class="ai-grid2">
+        <div class="ctrl">
+          <label for="aiSetChatModel">Agent model (chat + vision)</label>
+          <input type="text" id="aiSetChatModel" placeholder="qwen2.5-vl-7b-instruct" />
+        </div>
+        <div class="ctrl">
+          <label for="aiSetImageModel">Image model (diffusion)</label>
+          <input type="text" id="aiSetImageModel" placeholder="qwen-image-2.1" />
+        </div>
+      </div>
+      <div class="ai-grid2">
+        <div class="ctrl">
+          <label for="aiSetPrompts">Prompts per style</label>
+          <input type="number" id="aiSetPrompts" min="1" max="6" step="1" />
+        </div>
+        <div class="ctrl">
+          <label for="aiSetImageSize">Image size (blank = server default)</label>
+          <input type="text" id="aiSetImageSize" placeholder="e.g. 1024*1024" />
+        </div>
+      </div>
+      <label class="check-row">
+        <span>Send the source image as reference (edits endpoint, falls back to generations)</span>
+        <input type="checkbox" id="aiSetUseRef" />
+      </label>
+      <div class="ctrl">
+        <div class="ctrl-row">
+          <label for="aiSetSystemPrompt">System prompt — fine-tune freely</label>
+          <button class="btn sm" id="aiResetPromptBtn">Reset default</button>
+        </div>
+        <textarea id="aiSetSystemPrompt" rows="10" spellcheck="false"></textarea>
+      </div>
+      <div class="ai-modal-foot">
+        <button class="btn" id="aiTestBtn">Test connection</button>
+        <span class="val" id="aiTestStatus"></span>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div class="drop-overlay" id="dropOverlay">
