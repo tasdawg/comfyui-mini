@@ -115,6 +115,12 @@
             <option value="grayscale">Grayscale (Raw Slicing)</option>
           </select>
           <div class="note" id="ditherNote">Hard luminance slicing with clean vector-friendly boundaries.</div>
+          <!-- D-34: the ultra-realistic switch lives here -->
+          <label class="check-row">
+            <span>Depth-layered ultra</span>
+            <input type="checkbox" id="ultraEnable" />
+          </label>
+          <div class="note" id="ultraNote">Off: passes slice exactly as before. On: the ultra chain starts — the depth map becomes the macro base and the layer passes burn micro detail on top, on a hires grid; the 3D Ultra source, the plate auto-steps and the 16-bit height export follow it. Tuning lives in the Depth Map card.</div>
         </div>
 
         <div class="card">
@@ -158,6 +164,7 @@
               <option value="sim" selected>Hand-etched sim (burn / scratch / paint)</option>
               <option value="layers">Etch layers (terraced passes)</option>
               <option value="depth">Depth map (DA V2, developed)</option>
+              <option value="ultra">Ultra (depth + layers)</option>
             </select>
             <div class="note">The 3D pane follows your hand-etched plate live while you work on it.</div>
           </div>
@@ -324,6 +331,40 @@
                   <label for="depthPresetSel">Preset</label>
                   <select class="ctrl-select" id="depthPresetSel"></select>
                 </div>
+                <!-- D-34: ULTRA DETAIL — ultimate hires control for the combined field -->
+                <div class="ultra-section">
+                  <div class="card-head">
+                    <span class="card-title">Ultra Detail</span>
+                    <span class="badge" id="ultraBadge">off</span>
+                  </div>
+                  <div class="note">Depth map as macro base; layer passes burn micro detail on top (edge ridges + halftone stipple). Armed from the Laser Dither &amp; Halftone card.</div>
+                  <canvas id="ultraThumb" class="ultra-thumb" width="232" height="150" role="img" aria-label="Combined ultra field preview"></canvas>
+                  <div class="ctrl">
+                    <label for="ultraHires">Grid resolution</label>
+                    <select class="ctrl-select" id="ultraHires">
+                      <option value="1">1× — plate resolution</option>
+                      <option value="2" selected>2× — hires (recommended)</option>
+                      <option value="3">3× — ultra hires</option>
+                    </select>
+                  </div>
+                  <div class="ctrl">
+                    <div class="ctrl-row"><label for="ultraWeight">Depth base weight</label><span class="val" id="ultraWeightVal">65%</span></div>
+                    <input type="range" id="ultraWeight" min="0" max="100" step="1" value="65" />
+                  </div>
+                  <div class="ctrl">
+                    <div class="ctrl-row"><label for="ultraDetail">Layer detail</label><span class="val" id="ultraDetailVal">55%</span></div>
+                    <input type="range" id="ultraDetail" min="0" max="100" step="1" value="55" />
+                  </div>
+                  <div class="ctrl">
+                    <div class="ctrl-row"><label for="ultraEdge">Edge gain</label><span class="val" id="ultraEdgeVal">0.80</span></div>
+                    <input type="range" id="ultraEdge" min="0" max="150" step="5" value="80" />
+                  </div>
+                  <div class="ctrl">
+                    <div class="ctrl-row"><label for="ultraMicro">Micro scale</label><span class="val" id="ultraMicroVal">1.00×</span></div>
+                    <input type="range" id="ultraMicro" min="25" max="300" step="25" value="100" />
+                  </div>
+                  <button class="btn sm" id="ultraExport16">16-bit height PNG</button>
+                </div>
                 <div class="depth-export">
                   <button class="btn sm" id="depthExport8">8-bit PNG</button>
                   <button class="btn sm" id="depthExport16">16-bit PNG</button>
@@ -373,14 +414,6 @@
           <div class="stage-resizer" id="stageResizer" role="separator" tabindex="0"
                aria-label="Canvas stage height. Drag, or use arrow keys; double-click or Home resets, End fills full depth."
                aria-orientation="horizontal"></div>
-
-          <section class="sequence-panel">
-            <div class="card-head">
-              <span class="card-title">Separated Sequence Strip (Deepest PASS 01 → Shallowest)</span>
-              <span class="badge warn">Click between passes to toggle REPAINT / KEEP MASK</span>
-            </div>
-            <div class="sequence-grid" id="sequenceGrid"></div>
-          </section>
         </div>
 
         <div class="stage-status">

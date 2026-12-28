@@ -1,25 +1,56 @@
 /**
  * Layer stack — source `renderLayerStack` markup (etchstack HTML 1803–1847).
- * Pure builder. Per layer: color swatch, name, meta (≤cutoff · coverage), B&W solo,
- * Grade toggle, visibility, download; Cutoff/Floor sliders per the showCut/showFloor
- * rules; the collapsible Grade panel (brightness/contrast/gamma/edge/smooth/invert);
- * Opacity slider.
+ * Pure builder. Per layer: color swatch, name, meta (≤cutoff · coverage),
+ * B&W solo, Grade toggle, visibility, download; Cutoff/Floor sliders per the
+ * showCut/showFloor rules; the collapsible Grade panel (brightness/contrast/
+ * gamma/edge/smooth/invert); Opacity slider.
+ *
+ * D-33: the old bottom "Separated Sequence Strip" is folded in here — each
+ * card carries its pass's mask thumbnail (the strip's image, layer colour on
+ * light paper) and, between cards, the KEEP MASK / REPAINT bridge button for
+ * the gap below it (repaintBetween[idx-1]), so the sequence story reads top
+ * to bottom inside the stack.
  *
  * showCut / showFloor rules (verbatim from source 1813–1818):
  *   artist:  cutoff on pass 1 when N=2, else on every pass except the last;
  *            floor on every pass except the first (and except pass 2 when N≥3).
  *   other:   cutoff on every pass except the last; floor on every pass except the first.
  *
- * All listeners are attached by events/layer-controls.js via delegation (D-05) —
- * the source re-bound them after every innerHTML rebuild; delegation removes that need.
+ * All listeners are attached by events/layer-controls.js via delegation (D-05).
  */
 import { $ } from '../utils/dom.js';
 import { state } from '../state/state.js';
+import { hexToRgb } from '../utils/color.js';
+
+/** Paint one pass mask into a card thumbnail (strip's old look: layer colour
+ *  at 45% on light paper where the mask is on). */
+function paintThumb(cv, idx) {
+  const W = state.procWidth, H = state.procHeight;
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d');
+  const img = ctx.createImageData(W, H);
+  const out = img.data;
+  const mask = state.layerMasks[idx];
+  const [r, g, b] = hexToRgb(state.layers[idx].color);
+  for (let i = 0; i < W * H; i++) {
+    const p = i * 4;
+    if (mask && mask[i]) {
+      out[p] = Math.round(r * 0.45);
+      out[p + 1] = Math.round(g * 0.45);
+      out[p + 2] = Math.round(b * 0.45);
+    } else {
+      out[p] = 248; out[p + 1] = 250; out[p + 2] = 252;
+    }
+    out[p + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
 
 export function renderLayerStack() {
   const list = $('layerList');
   list.innerHTML = '';
   const isArtist = state.dither === 'artist';
+  const thumbs = [];
   // D-27: display order reversed — last pass first
   for (let idx = state.layers.length - 1; idx >= 0; idx--) {
     const layer = state.layers[idx];
@@ -46,6 +77,7 @@ export function renderLayerStack() {
         <button class="icon-btn ${layer.visible ? '' : 'off'}" data-vis="${idx}">${layer.visible ? '👁' : '✕'}</button>
         <button class="icon-btn" data-dl="${idx}">↓</button>
       </div>
+      <canvas class="layer-thumb" title="Pass mask — ${state.dither === 'artist' ? 'artist pass' : 'threshold pass'}"></canvas>
       ${showCut ? `<div class="ctrl"><div class="ctrl-row"><label>Cutoff</label><span class="val">${layer.threshold}</span></div><input type="range" min="1" max="254" value="${layer.threshold}" data-thresh="${idx}" /></div>` : ''}
       ${showFloor ? `<div class="ctrl"><div class="ctrl-row"><label>Floor</label><span class="val">${layer.floor}</span></div><input type="range" min="0" max="254" value="${layer.floor}" data-floor="${idx}" /></div>` : ''}
       <div class="layer-grade">
@@ -62,5 +94,19 @@ export function renderLayerStack() {
       </div>
     `;
     list.appendChild(item);
+    thumbs.push([item.querySelector('.layer-thumb'), idx]);
+
+    // D-33: bridge toggle for the gap below this card (between idx-1 and idx)
+    if (idx > 0) {
+      const gap = idx - 1;
+      const repaint = !!state.repaintBetween[gap];
+      const btn = document.createElement('button');
+      btn.className = 'bridge-btn layer-bridge' + (repaint ? ' repaint' : '');
+      btn.dataset.bridge = String(gap);
+      btn.textContent = repaint ? 'REPAINT / RE-MASK' : 'KEEP MASK';
+      btn.title = 'Toggle between repainting/re-masking or keeping existing mask';
+      list.appendChild(btn);
+    }
   }
+  thumbs.forEach(([cv, idx]) => paintThumb(cv, idx));
 }

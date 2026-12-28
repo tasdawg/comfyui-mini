@@ -47,13 +47,43 @@ export function resetSimPlate() {
   renderSim();
 }
 
-/** Stamp the live tab-1 composite canvas onto the plate as the resist image. */
+/** Nearest-sample of the ultra field at proc pixel i (D-34 plate drive). */
+function ultraAtProc(i, w, h) {
+  const u = state.ultra;
+  if (!u.field) return 0;
+  const x = i % w, y = (i / w) | 0;
+  const sx = Math.min(u.w - 1, Math.floor(x * u.w / w));
+  const sy = Math.min(u.h - 1, Math.floor(y * u.h / h));
+  return u.field[sy * u.w + sx];
+}
+
+/** Stamp the live tab-1 composite canvas onto the plate as the resist image.
+ *  D-34: while the ultra chain is armed the print drives off the combined
+ *  hires field instead — the steel→highlight ramp of the 3D ultra source. */
 export function printComposite() {
-  const src = $('mainCanvas');
-  if (!src || !src.width) return false;
   const fresh = ensureSimBuffers();
   const s = state.sim;
   if (fresh) notifySimRealloc();   // old-size snapshots can't restore (D-31)
+  if (state.ultra.on && state.ultra.field) {
+    const u = state.ultra;
+    const base = new Uint8Array(s.w * s.h * 3);
+    for (let y = 0; y < s.h; y++) {
+      const sy = Math.min(u.h - 1, Math.floor(y * u.h / s.h));
+      for (let x = 0; x < s.w; x++) {
+        const sx = Math.min(u.w - 1, Math.floor(x * u.w / s.w));
+        const v = u.field[sy * u.w + sx];
+        const i = y * s.w + x;
+        base[i * 3] = Math.round(104 + (238 - 104) * v);
+        base[i * 3 + 1] = Math.round(110 + (242 - 110) * v);
+        base[i * 3 + 2] = Math.round(118 + (246 - 118) * v);
+      }
+    }
+    s.base = base;
+    renderSim();
+    return true;
+  }
+  const src = $('mainCanvas');
+  if (!src || !src.width) return false;
   const img = src.getContext('2d').getImageData(0, 0, s.w, s.h).data;
   const base = new Uint8Array(s.w * s.h * 3);
   for (let i = 0, p = 0; i < s.w * s.h; i++, p += 4) {
@@ -168,8 +198,12 @@ export function etchPass(idx) {
   const mask = masks[i0];
   if (!mask) return false;
   const power = 0.35 + (s.volts / 30) * (s.amps / 10);   // bath strength 0.35..1.35
+  // D-34: with the ultra chain armed the bite is depth-modulated — deep, flat
+  // background (low field height) takes the most metal, raised form less.
+  const ultra = state.ultra.on && state.ultra.field;
   for (let i = 0; i < mask.length; i++) if (!mask[i]) {
-    s.etch[i] = Math.min(1.6, s.etch[i] + 0.45 * power * (1 - s.etch[i] * 0.5));
+    const room = ultra ? 0.25 + 0.75 * (1 - ultraAtProc(i, s.w, s.h)) : 1;
+    s.etch[i] = Math.min(1.6, s.etch[i] + 0.45 * power * room * (1 - s.etch[i] * 0.5));
   }
   queueRender();
   return true;

@@ -1,0 +1,74 @@
+/* Layer stack: list, items, grade panel, swatch, meta, icon buttons — source lines 546–602. */
+.layer-list { display: flex; flex-direction: column; gap: 7px; }
+.layer-item {
+  background: var(--bg-0);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.layer-item.solo {
+  border-color: rgba(250, 250, 250, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(250, 250, 250, 0.22);
+}
+.layer-top { display: flex; align-items: center; gap: 5px; }
+.layer-grade {
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--border);
+  padding-top: 7px;
+}
+.layer-item.graded .layer-grade { display: flex; }
+.layer-swatch {
+  width: 20px;
+  height: 20px;
+  border: 1px solid rgba(255,255,255,0.22);
+  border-radius: 4px;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.layer-name { font-weight: 700; font-size: 11px; font-family: var(--mono); }
+.layer-meta { margin-left: auto; font-size: 10px; font-family: var(--mono); color: var(--text-2); }
+
+/* D-33: the sequence strip's images + bridge toggles live in the stack now */
+.layer-thumb {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: #f8fafc;
+}
+.layer-bridge {
+  align-self: center;
+  /* the strip's vertical-rl text was for the horizontal grid — read it flat */
+  writing-mode: horizontal-tb;
+  transform: none;
+  padding: 4px 10px;
+}
+.icon-btn {
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--text-1);
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 9px;
+  font-weight: 700;
+  font-family: var(--mono);
+  transition: 0.15s ease;
+}
+.icon-btn:hover { background: var(--bg-3); border-color: var(--border-hi); color: var(--text-0); }
+.icon-btn:active { background: var(--bg-1); }
+.icon-btn.off { opacity: 0.38; }
+.icon-btn.active {
+  background: var(--accent-dim);
+  border-color: rgba(250, 250, 250, 0.45);
+  color: var(--text-0);
+}

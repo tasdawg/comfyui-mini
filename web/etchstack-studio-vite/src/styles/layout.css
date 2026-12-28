@@ -317,6 +317,25 @@ main.stage-wrap {
   gap: 6px;
   flex-wrap: wrap;
 }
+/* Ultra Detail subsection (D-34) — nested section inside the depth card */
+.ultra-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--border-hi);
+  padding-top: 10px;
+}
+.ultra-section .card-head {
+  padding: 0;
+}
+.ultra-thumb {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-0);
+}
 /* Weights download row (D-19): only shown when local weights are missing */
 .depth-weights {
   display: flex;

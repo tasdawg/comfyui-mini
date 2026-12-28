@@ -101,6 +101,25 @@ export const state = {
     preset: 'neutral'
   },
 
+  /* Ultra detail chain (D-34): the developed DA V2 depth map as macro base
+     form, with the etch passes burning micro detail on top (mask edge bands →
+     ridges, quantized grey → halftone stipple), combined on a hires grid
+     (proc × hires) into `field` (Float32 heights 0..1). Armed by the
+     "Depth-layered ultra" checkbox in the Laser Dither & Halftone card; while
+     armed the 3D `ultra` source, the plate auto-steps and the 16-bit height
+     export all follow the field. */
+  ultra: {
+    on: false,
+    hires: 2,            // 1 | 2 | 3 — grid multiplier over proc resolution
+    depthWeight: 0.65,   // macro base contribution
+    detail: 0.55,        // micro detail contribution
+    edgeGain: 0.8,       // ridge strength on pass-mask boundaries
+    microScale: 1.0,     // stipple cell multiplier (lower = finer dots)
+    w: 0,
+    h: 0,
+    field: null          // Float32Array heights 0..1 at w×h
+  },
+
   /* 3D relief + knife preview state (D-20). Scene units are millimetres. */
   three3d: {
     view: 'relief',       // 'relief' (plate + reference knife) | 'knife' (blade preview)

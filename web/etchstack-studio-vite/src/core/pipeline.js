@@ -14,11 +14,11 @@ import { setStatusDims } from '../ui/status.js';
 import { computeGrayscale } from './grayscale.js';
 import { sliceLayers } from '../passes/slice.js';
 import { renderMainCanvas } from '../render/main-canvas.js';
-import { renderSequenceStrip } from '../render/sequence-strip.js';
 import { renderHistogram } from '../render/histogram.js';
 import { renderLayerStack } from '../render/layer-stack.js';
 import { renderTutorial } from '../render/tutorial.js';
 import { buildTrace } from '../trace/build-svg.js';
+import { refreshUltra } from '../depth/ultra.js';
 
 function syncRepaintArray() {
   const needed = Math.max(0, state.layers.length - 1);
@@ -30,8 +30,10 @@ export function runPipeline(rebuildStack = false) {
   syncRepaintArray();
   computeGrayscale();
   sliceLayers();
+  // D-34: while the ultra chain is armed, recombine the hires field on every
+  // pipeline run (masks / thresholds / depth all feed it)
+  if (state.ultra.on) refreshUltra(); else state.ultra.field = null;
   renderMainCanvas();
-  renderSequenceStrip();
   renderHistogram();
   renderTutorial();
   setStatusDims();

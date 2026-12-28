@@ -84,6 +84,36 @@ export function reliefSource(mode) {
     };
   }
 
+  if (mode === 'ultra') {
+    // D-34: the combined hires field — depth macro form + layer micro detail.
+    // Heights like the depth source (near = raised), steel → bright highlight
+    // ramp so ridges and stipple read under the metal lights.
+    const u = state.ultra;
+    if (!u.field) return null;
+    const w = u.w, h = u.h;
+    const get = (uu, vv) => {
+      const x = Math.min(w - 1, Math.max(0, uu * (w - 1)));
+      const y = Math.min(h - 1, Math.max(0, vv * (h - 1)));
+      const x0 = Math.floor(x), y0 = Math.floor(y);
+      const x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1);
+      const fx = x - x0, fy = y - y0;
+      const a = u.field[y0 * w + x0], b = u.field[y0 * w + x1];
+      const c = u.field[y1 * w + x0], e = u.field[y1 * w + x1];
+      return (a + (b - a) * fx) * (1 - fy) + (c + (e - c) * fx) * fy;
+    };
+    const colorAt = t => [
+      STEEL[0] + (238 - STEEL[0]) * t,
+      STEEL[1] + (242 - STEEL[1]) * t,
+      STEEL[2] + (246 - STEEL[2]) * t,
+    ];
+    const inv = state.three3d.invert;
+    return {
+      w, h, get, colorAt, flat: false,
+      heightAt: t => (inv ? 0.5 - t : t - 0.5),
+      label: 'ultra field (depth base + layer micro)',
+    };
+  }
+
   // layers — terraced etch passes
   const q = state.quantized;
   const N = state.layers.length;

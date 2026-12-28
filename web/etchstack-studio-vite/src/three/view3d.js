@@ -103,9 +103,11 @@ export function rebuild3D(opts = {}) {
   if (!src) {
     setStatus(t3.mode === 'depth'
       ? 'No depth map yet — run depth in Tab 1 (or switch the source to Layers).'
-      : t3.mode === 'sim'
-        ? 'No hand-etched plate yet — burn or scratch on the plate first.'
-        : 'No etch passes yet — run the pipeline in Tab 1.');
+      : t3.mode === 'ultra'
+        ? 'Ultra field not ready — arm Depth-layered ultra (Laser Dither card) and run depth.'
+        : t3.mode === 'sim'
+          ? 'No hand-etched plate yet — burn or scratch on the plate first.'
+          : 'No etch passes yet — run the pipeline in Tab 1.');
     scene.add(root);
     requestFrame();
     return;

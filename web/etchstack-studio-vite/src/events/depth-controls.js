@@ -12,6 +12,7 @@ import { runDepth, cancelDepth, effectiveDtype, warmPipeline } from '../depth/mo
 import { localWeightsPresent, downloadWeightsToDisk, sizeMb } from '../depth/weights.js';
 import { renderDepthView } from '../depth/render-depth.js';
 import { exportDepth } from '../depth/export-depth.js';
+import { refreshUltra } from '../depth/ultra.js';
 import { PRESETS } from '../depth/presets.js';
 import { CMAPS } from '../depth/colormaps.js';
 import { onSourceImageChange } from '../core/image-events.js';
@@ -21,6 +22,8 @@ let renderPending = false;
 let smoothTimer = 0;
 
 function scheduleRender(immediate = false) {
+  // D-34: develop changes re-derive the ultra base — keep the combined field live
+  if (state.ultra.on) refreshUltra();
   if (immediate) { renderDepthView(); return; }
   if (renderPending) return;
   renderPending = true;
@@ -71,6 +74,7 @@ async function doRun() {
   } finally {
     if (btn) btn.disabled = false;
     renderDepthView();
+    if (state.ultra.on) refreshUltra();   // new base → recombine the ultra field
   }
 }
 
