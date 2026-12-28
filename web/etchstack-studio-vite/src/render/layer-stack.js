@@ -23,25 +23,34 @@ import { state } from '../state/state.js';
 import { hexToRgb } from '../utils/color.js';
 
 /** Paint one pass mask into a card thumbnail (strip's old look: layer colour
- *  at 45% on light paper where the mask is on). */
+ *  at 45% on light paper where the mask is on). D-37: the thumbnail canvas is
+ *  capped at 900 px on the long side — at 4K proc res a full-res canvas per
+ *  layer would be ~44 MB each — and nearest-samples the mask down. */
 function paintThumb(cv, idx) {
   const W = state.procWidth, H = state.procHeight;
-  cv.width = W; cv.height = H;
+  const scale = Math.min(1, 900 / Math.max(W, H));
+  const cw = Math.max(1, Math.round(W * scale));
+  const ch = Math.max(1, Math.round(H * scale));
+  cv.width = cw; cv.height = ch;
   const ctx = cv.getContext('2d');
-  const img = ctx.createImageData(W, H);
+  const img = ctx.createImageData(cw, ch);
   const out = img.data;
   const mask = state.layerMasks[idx];
   const [r, g, b] = hexToRgb(state.layers[idx].color);
-  for (let i = 0; i < W * H; i++) {
-    const p = i * 4;
-    if (mask && mask[i]) {
-      out[p] = Math.round(r * 0.45);
-      out[p + 1] = Math.round(g * 0.45);
-      out[p + 2] = Math.round(b * 0.45);
-    } else {
-      out[p] = 248; out[p + 1] = 250; out[p + 2] = 252;
+  for (let y = 0; y < ch; y++) {
+    const sy = Math.min(H - 1, Math.floor(y * H / ch));
+    for (let x = 0; x < cw; x++) {
+      const sx = Math.min(W - 1, Math.floor(x * W / cw));
+      const p = (y * cw + x) * 4;
+      if (mask && mask[sy * W + sx]) {
+        out[p] = Math.round(r * 0.45);
+        out[p + 1] = Math.round(g * 0.45);
+        out[p + 2] = Math.round(b * 0.45);
+      } else {
+        out[p] = 248; out[p + 1] = 250; out[p + 2] = 252;
+      }
+      out[p + 3] = 255;
     }
-    out[p + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
 }
@@ -109,4 +118,12 @@ export function renderLayerStack() {
     }
   }
   thumbs.forEach(([cv, idx]) => paintThumb(cv, idx));
+
+  // D-37: badge so it is obvious the stack shows the depthmap's layers
+  const badge = $('depthStackBadge');
+  if (badge) {
+    const active = state.depthMix > 0 && state.depthDetail;
+    badge.hidden = !active;
+    if (active) badge.textContent = `depth ${state.depthMix}%`;
+  }
 }

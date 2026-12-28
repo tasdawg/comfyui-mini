@@ -19,6 +19,7 @@ import { renderLayerStack } from '../render/layer-stack.js';
 import { renderTutorial } from '../render/tutorial.js';
 import { buildTrace } from '../trace/build-svg.js';
 import { refreshUltra } from '../depth/ultra.js';
+import { refreshDepthDetail } from '../depth/depth-detail.js';
 
 function syncRepaintArray() {
   const needed = Math.max(0, state.layers.length - 1);
@@ -29,6 +30,8 @@ function syncRepaintArray() {
 export function runPipeline(rebuildStack = false) {
   syncRepaintArray();
   computeGrayscale();
+  // D-37: depth-detail field for the per-layer grey mix (null when unarmed)
+  refreshDepthDetail();
   sliceLayers();
   // D-34: while the ultra chain is armed, recombine the hires field on every
   // pipeline run (masks / thresholds / depth all feed it)

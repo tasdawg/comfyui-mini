@@ -28,6 +28,13 @@ export const state = {
   blur: 0,
   invert: false,
   dither: 'threshold',
+  /* D-37: depth-detail mix (0–100). When > 0 and a depth map exists, the
+     developed depthmap's high-frequency detail is added into every pass's
+     grey before slicing, so the layer masks follow the depthmap form.
+     `depthDetail` holds the proc-resolution detail field (Float32, ~±0.3),
+     recomputed by the pipeline on every run. */
+  depthMix: 0,
+  depthDetail: null,
   etchMode: 'cumulative',
   masterOpacity: 0.78,
   showBase: true,
