@@ -96,7 +96,7 @@ export const state = {
     knife: 'gyuto',        // gyuto | nakiri | paring
     plateMm: 300,          // physical plate width the source image maps onto
     depthMm: 2,            // peak-to-peak relief depth in mm (true acid etch is 0.3–0.8)
-    showKnife: true,       // reference knife laid on the relief plate
+    showKnife: false,      // reference knife hidden for now (D-26); UI removed
     wireframe: false,      // wireframe overlay on the relief (wireframe-sheet homage)
     invert: false          // flip relief direction (etched sinks ↔ rises)
   },

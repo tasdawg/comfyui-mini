@@ -20,7 +20,8 @@ import { onSourceImageChange } from '../core/image-events.js';
 import { rebuild3D, is3DReady } from '../three/view3d.js';
 import {
   ensureSimBuffers, renderSim, renderHatch,
-  burnAt, scratchAt, paintAt, autoScratchHatch, printComposite, resetSimPlate
+  burnAt, scratchAt, paintAt, autoScratchHatch, paintPass, etchPass,
+  printComposite, resetSimPlate
 } from '../sim/etch-sim.js';
 
 /* Live 3D sync — debounced so a continuous drag rebuilds once, 280 ms after
@@ -134,6 +135,60 @@ export function initSimControls() {
     resetSimPlate();
     showToast('Plate cleared — fresh white resist.');
     queue3DSync();
+  });
+
+  /* ---------- auto steps (D-26): menu runs one step on the selected pass,
+     the button sequences the whole image pass by pass ---------- */
+  const autoMenu = $('simAutoMenu');
+  const autoAll = $('simAutoAll');
+  const autoStatus = $('simAutoStatus');
+  const setAutoStatus = t => { if (autoStatus) autoStatus.textContent = t; };
+  let autoBusy = false;
+
+  const STEP_LABEL = { paint: 'PAINT', scratch: 'SCRATCH', etch: 'ETCH' };
+  const runStep = action => {
+    if (action === 'paint') return paintPass(state.sim.stencil);
+    if (action === 'scratch') return autoScratchHatch();
+    return etchPass(state.sim.stencil);
+  };
+
+  autoMenu.addEventListener('change', () => {
+    const v = autoMenu.value;
+    autoMenu.value = '';
+    if (!v) return;
+    if (autoBusy) { showToast('Whole-image run in progress…'); return; }
+    const ok = runStep(v);
+    setAutoStatus(`PASS ${String(state.sim.stencil + 1).padStart(2, '0')} · ${STEP_LABEL[v]} — ${ok ? 'done' : 'nothing to do yet'}`);
+    if (ok) queue3DSync();
+  });
+
+  autoAll.addEventListener('click', async () => {
+    if (autoBusy) return;
+    autoBusy = true;
+    autoAll.disabled = true;
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    try {
+      printComposite();
+      setAutoStatus('PRINT — composite onto plate');
+      await wait(380);
+      const N = state.layers.length;
+      for (let i = 0; i < N; i++) {
+        state.sim.stencil = i;
+        refreshStencil();
+        renderHatch();
+        for (const action of ['paint', 'scratch', 'etch']) {
+          setAutoStatus(`PASS ${String(i + 1).padStart(2, '0')} · ${STEP_LABEL[action]}`);
+          runStep(action);
+          await wait(380);
+        }
+      }
+      setAutoStatus(`WHOLE IMAGE done — ${N} passes etched`);
+      showToast('Whole image etched — check the 2D plate and the 3D relief.');
+    } finally {
+      autoBusy = false;
+      autoAll.disabled = false;
+      queue3DSync();
+    }
   });
 
   /* ---------- pointer painting ---------- */

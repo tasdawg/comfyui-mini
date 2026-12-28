@@ -134,6 +134,42 @@ export function autoScratchHatch() {
   return true;
 }
 
+/** Paint step: flood the pass mask with the layer's ink colour (D-26). */
+export function paintPass(idx) {
+  const s = state.sim;
+  const masks = state.layerMasks;
+  if (!masks.length || !s.paint) return false;
+  const i0 = Math.min(Math.max(0, idx), masks.length - 1);
+  const mask = masks[i0];
+  const layer = state.layers[i0];
+  if (!mask || !layer) return false;
+  const [r, g, b] = hexRgb(layer.color);
+  for (let i = 0; i < mask.length; i++) if (mask[i]) {
+    const p = i * 3;
+    s.paint[p] = r; s.paint[p + 1] = g; s.paint[p + 2] = b;
+    s.paintMask[i] = 1;
+  }
+  queueRender();
+  return true;
+}
+
+/** Etch step: electrically burn the whole pass area — a stronger bite than
+ *  the manual brush so one run visibly deepens the pass (D-26). */
+export function etchPass(idx) {
+  const s = state.sim;
+  const masks = state.layerMasks;
+  if (!masks.length || !s.etch) return false;
+  const i0 = Math.min(Math.max(0, idx), masks.length - 1);
+  const mask = masks[i0];
+  if (!mask) return false;
+  const power = 0.35 + (s.volts / 30) * (s.amps / 10);   // bath strength 0.35..1.35
+  for (let i = 0; i < mask.length; i++) if (mask[i]) {
+    s.etch[i] = Math.min(1.6, s.etch[i] + 0.45 * power * (1 - s.etch[i] * 0.5));
+  }
+  queueRender();
+  return true;
+}
+
 let renderQueued = false;
 function queueRender() {
   if (renderQueued) return;

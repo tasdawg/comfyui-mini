@@ -438,13 +438,6 @@
         <div class="card">
           <div class="card-head"><span class="card-title">Scene</span></div>
           <div class="ctrl">
-            <div class="ctrl-row"><label>3D view</label></div>
-            <select id="view3dView" class="ctrl-select">
-              <option value="relief" selected>Relief plate + reference knife</option>
-              <option value="knife">Knife preview (design etched in)</option>
-            </select>
-          </div>
-          <div class="ctrl">
             <div class="ctrl-row"><label>Design source</label></div>
             <select id="view3dMode" class="ctrl-select">
               <option value="sim" selected>Hand-etched sim (burn / scratch / paint)</option>
@@ -453,14 +446,6 @@
             </select>
             <div class="note">The 3D pane follows your hand-etched plate live while you work on it.</div>
           </div>
-          <div class="ctrl">
-            <div class="ctrl-row"><label>Knife</label></div>
-            <select id="view3dKnife" class="ctrl-select"></select>
-          </div>
-          <label class="check-row">
-            <span>Show reference knife on plate</span>
-            <input type="checkbox" id="view3dShowKnife" checked />
-          </label>
           <label class="check-row">
             <span>Wireframe overlay</span>
             <input type="checkbox" id="view3dWireframe" />
@@ -487,6 +472,17 @@
         <div class="card">
           <div class="card-head"><span class="card-title">Etch Simulator</span><span class="badge" id="simToolBadge">burn</span></div>
           <div class="note">Tools, brush size and the volt/amp meters live on the plate toolbar (B / S / P shortcuts, [ ] resize brush).</div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Auto steps</label></div>
+            <select id="simAutoMenu" class="ctrl-select">
+              <option value="">Run a step on the selected pass…</option>
+              <option value="paint">Paint pass ink</option>
+              <option value="scratch">Scratch pass hatch</option>
+              <option value="etch">Etch pass (burn)</option>
+            </select>
+            <button class="btn primary" id="simAutoAll">▶ Auto-run whole image</button>
+            <div class="note" id="simAutoStatus" aria-live="polite"></div>
+          </div>
           <div class="ctrl">
             <div class="ctrl-row"><label>Stencil (tab-1 pass)</label></div>
             <select id="simStencil" class="ctrl-select"></select>
