@@ -512,6 +512,14 @@
           <button class="btn primary" id="simAutoScratch">Auto scratch hatch away</button>
           <button class="btn" id="simPrint">Print composite onto plate</button>
           <button class="btn" id="simClear">Clear plate</button>
+          <div class="ctrl">
+            <div class="ctrl-row"><label>Edit history</label><span class="val" id="simHistoryCount">0 edits</span></div>
+            <div class="hist-row-btns">
+              <button class="btn sm" id="simUndoBtn" title="Undo (Ctrl+Z)">↶ Undo</button>
+              <button class="btn sm" id="simRedoBtn" title="Redo (Ctrl+Shift+Z)">↷ Redo</button>
+            </div>
+            <div class="hist-list" id="simHistoryList"></div>
+          </div>
         </div>
       </aside>
     </div>

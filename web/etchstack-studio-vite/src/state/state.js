@@ -132,6 +132,9 @@ export const state = {
     etch: null,
     scratched: null,
     paint: null,
-    paintMask: null
+    paintMask: null,
+    /* Edit history timeline (D-31): entries {label, time, snap} + current index */
+    history: [],
+    historyPos: -1
   }
 };

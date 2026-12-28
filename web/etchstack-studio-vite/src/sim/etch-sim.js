@@ -17,6 +17,7 @@
  */
 import { state } from '../state/state.js';
 import { $ } from '../utils/dom.js';
+import { notifySimRealloc } from './history.js';
 
 const STEEL = [154, 160, 168];    // bare metal, matches relief-mesh's STEEL
 
@@ -50,8 +51,9 @@ export function resetSimPlate() {
 export function printComposite() {
   const src = $('mainCanvas');
   if (!src || !src.width) return false;
-  ensureSimBuffers();
+  const fresh = ensureSimBuffers();
   const s = state.sim;
+  if (fresh) notifySimRealloc();   // old-size snapshots can't restore (D-31)
   const img = src.getContext('2d').getImageData(0, 0, s.w, s.h).data;
   const base = new Uint8Array(s.w * s.h * 3);
   for (let i = 0, p = 0; i < s.w * s.h; i++, p += 4) {

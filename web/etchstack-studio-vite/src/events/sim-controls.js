@@ -23,6 +23,7 @@ import {
   burnAt, scratchAt, paintAt, autoScratchHatch, paintPass, etchPass,
   printComposite, resetSimPlate
 } from '../sim/etch-sim.js';
+import { pushHistory, resetHistory, initSimHistory } from '../sim/history.js';
 
 /* Live 3D sync — debounced so a continuous drag rebuilds once, 280 ms after
    the last bite; the camera is never re-framed mid-etch (reframe: false). */
@@ -123,17 +124,19 @@ export function initSimControls() {
   $('simAutoScratch').addEventListener('click', () => {
     if (autoScratchHatch()) {
       showToast(`PASS ${String(state.sim.stencil + 1).padStart(2, '0')} hatch scratched away — metal exposed.`);
+      pushHistory(`Scratch PASS ${String(state.sim.stencil + 1).padStart(2, '0')} hatch`);
       queue3DSync();
     }
   });
   $('simPrint').addEventListener('click', () => {
     const ok = printComposite();
     showToast(ok ? 'Composite printed onto the plate.' : 'Nothing to print — run the pipeline in Tab 1 first.');
-    if (ok) queue3DSync();
+    if (ok) { pushHistory('Print composite onto plate'); queue3DSync(); }
   });
   $('simClear').addEventListener('click', () => {
     resetSimPlate();
     showToast('Plate cleared — fresh white resist.');
+    pushHistory('Clear plate');
     queue3DSync();
   });
 
@@ -159,7 +162,7 @@ export function initSimControls() {
     if (autoBusy) { showToast('Whole-image run in progress…'); return; }
     const ok = runStep(v);
     setAutoStatus(`PASS ${String(state.sim.stencil + 1).padStart(2, '0')} · ${STEP_LABEL[v]} — ${ok ? 'done' : 'nothing to do yet'}`);
-    if (ok) queue3DSync();
+    if (ok) { pushHistory(`Auto ${STEP_LABEL[v]} — PASS ${String(state.sim.stencil + 1).padStart(2, '0')}`); queue3DSync(); }
   });
 
   autoAll.addEventListener('click', async () => {
@@ -186,6 +189,7 @@ export function initSimControls() {
       }
       setAutoStatus(`WHOLE IMAGE done — ${N} passes etched`);
       showToast('Whole image etched — check the 2D plate and the 3D relief.');
+      pushHistory('Whole image run');
     } finally {
       autoBusy = false;
       autoAll.disabled = false;
@@ -203,9 +207,11 @@ export function initSimControls() {
     else if (state.sim.tool === 'scratch') scratchAt(x, y);
     else paintAt(x, y);
   };
-  let down = false, lastPt = null;
+  let down = false, lastPt = null, strokeTool = 'burn';
+  const STROKE_LABEL = { burn: 'Burn stroke', scratch: 'Scratch stroke', paint: 'Paint stroke' };
   cv.addEventListener('pointerdown', e => {
     down = true;
+    strokeTool = state.sim.tool;
     try { cv.setPointerCapture(e.pointerId); } catch (_) { /* synthetic/edge pointer */ }
     refreshStencil(); // layer count may have changed since the last reconcile
     lastPt = toCanvas(e);
@@ -225,7 +231,12 @@ export function initSimControls() {
     lastPt = [x, y];
     queue3DSync();
   });
-  const endDrag = () => { down = false; lastPt = null; };
+  const endDrag = () => {
+    if (!down) return;
+    down = false;
+    lastPt = null;
+    pushHistory(STROKE_LABEL[strokeTool] || 'Edit');   // one history point per stroke (D-31)
+  };
   cv.addEventListener('pointerup', endDrag);
   cv.addEventListener('pointercancel', endDrag);
 
@@ -257,7 +268,8 @@ export function initSimControls() {
 
   /* ---------- source-image changes reallocate the plate ---------- */
   onSourceImageChange(() => {
-    ensureSimBuffers();
+    const fresh = ensureSimBuffers();
+    if (fresh) resetHistory('New source — fresh plate');
     renderSim();
     renderHatch();
     queue3DSync();
@@ -270,6 +282,8 @@ export function initSimControls() {
   ensureSimBuffers();
   renderSim();
   renderHatch();
+  initSimHistory();
+  resetHistory('Plate ready');
 
   // the first pipeline run (masks) lands after init — make sure the hatch
   // preview catches up even if the user never touches the plate (bounded)

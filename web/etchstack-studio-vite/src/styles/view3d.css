@@ -213,6 +213,61 @@
   transition: width 0.15s ease;
 }
 
+/* Etch-plate edit history (D-31) — undo/redo + a clickable time-travel list
+   inside the Etch Simulator card (left sidebar when embedded in tab 1). */
+.hist-row-btns {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.hist-row-btns .btn { flex: 1; }
+.hist-list {
+  max-height: 148px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px;
+  background: var(--bg-0);
+}
+.hist-list:empty::after {
+  content: 'no edits yet';
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-2);
+  padding: 4px 6px;
+}
+.hist-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 3px 6px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.hist-row:hover { background: var(--bg-2, rgba(255, 255, 255, 0.04)); }
+.hist-row.active {
+  border-color: var(--accent, #3b82f6);
+  color: var(--text-1);
+  background: rgba(59, 130, 246, 0.10);
+}
+.hist-row.future { opacity: 0.45; }
+.hist-row em {
+  font-style: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Draw / erase bar on the first section (D-29) — sits between the stage bar
    and the scroll area, visible only while ✏ Draw mode is armed. */
 .draw-bar {
