@@ -268,7 +268,9 @@ main.stage-wrap {
   align-items: stretch;
   min-width: 0;
 }
-.stage-row > .canvas-stage {
+/* D-40: the row's canvas slot is now the .canvas-split wrapper (stencil |
+   grip | etch pane) — it takes the flex share the stage used to. */
+.stage-row > .canvas-split {
   flex: 1 1 auto;
   min-width: 0;
 }

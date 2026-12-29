@@ -290,8 +290,37 @@
 
         <div class="stage-scroll">
           <div class="stage-row">
-            <div class="canvas-stage" id="canvasStage">
-              <canvas id="mainCanvas"></canvas>
+            <!-- D-40: one stage, two sections — the stencil canvas and the etch
+                 bench plate side by side, drag the grip between them to resize -->
+            <div class="canvas-split" id="canvasSplit">
+              <div class="canvas-stage" id="canvasStage">
+                <span class="pane-tag">Stencil</span>
+                <canvas id="mainCanvas"></canvas>
+              </div>
+              <div class="sim-grip" id="stageGrip" role="separator" aria-orientation="vertical" title="Drag to resize · double-click to reset"></div>
+              <div class="sim-pane" id="simPane">
+                <span class="pane-tag pane-tag-right">Etch bench</span>
+                <canvas id="simCanvas"></canvas>
+                <div class="sim-toolbar" id="simToolbar">
+                  <div class="sim-tool-group" role="group" aria-label="Tools">
+                    <button class="sim-tool active" data-tool="burn" title="Burn — electric etch (B)">⚡<span>Burn</span></button>
+                    <button class="sim-tool" data-tool="scratch" title="Scratch — reveal metal (S)">✕<span>Scratch</span></button>
+                    <button class="sim-tool" data-tool="paint" title="Paint — freehand ink (P)">🖌<span>Paint</span></button>
+                  </div>
+                  <div class="sim-tool-group sim-meters" id="simMeters">
+                    <label class="sim-mini">V<input type="range" id="simVolt" min="0" max="30" step="1" value="12" /><b id="simVoltVal">12 V</b></label>
+                    <label class="sim-mini">A<input type="range" id="simAmp" min="0" max="10" step="0.5" value="4" /><b id="simAmpVal">4.0 A</b></label>
+                    <div class="sim-meter"><div class="sim-meter-bar"><i id="simPowerBar"></i></div><b id="simWattVal">48 W</b></div>
+                  </div>
+                  <div class="sim-tool-group">
+                    <label class="sim-mini">Size<input type="range" id="simBrush" min="6" max="80" step="2" value="26" /><b id="simBrushVal">26</b></label>
+                  </div>
+                  <div class="sim-tool-group" id="simColorGroup" hidden>
+                    <input type="color" id="simColor" value="#ff2d55" title="Paint colour" />
+                  </div>
+                </div>
+                <div class="view3d-hint">click / drag = tool · white = resist · steel = scratched metal · hatch = scratch target</div>
+              </div>
             </div>
 
             <!-- DEPTH COLUMN (D-18): Depth Anything V2 Small, in-browser -->
@@ -405,40 +434,16 @@
             </aside>
           </div>
 
-          <!-- ETCH BENCH (D-32: lives in tab 1 now — the 3D tab is gone) -->
+          <!-- 3D RELIEF (D-40: the etch plate moved up into the stage split —
+               this card is the 3D view on its own) -->
           <div class="view3d-main card">
             <div class="card-head">
-              <span class="card-title">Etch Bench</span>
+              <span class="card-title">3D Relief</span>
               <span class="split-hint" id="view3dStatus" aria-live="polite">Initialising…</span>
             </div>
-            <div class="sim-split" id="simSplit">
-              <div class="sim-pane" id="simPane">
-                <canvas id="simCanvas"></canvas>
-                <div class="sim-toolbar" id="simToolbar">
-                  <div class="sim-tool-group" role="group" aria-label="Tools">
-                    <button class="sim-tool active" data-tool="burn" title="Burn — electric etch (B)">⚡<span>Burn</span></button>
-                    <button class="sim-tool" data-tool="scratch" title="Scratch — reveal metal (S)">✕<span>Scratch</span></button>
-                    <button class="sim-tool" data-tool="paint" title="Paint — freehand ink (P)">🖌<span>Paint</span></button>
-                  </div>
-                  <div class="sim-tool-group sim-meters" id="simMeters">
-                    <label class="sim-mini">V<input type="range" id="simVolt" min="0" max="30" step="1" value="12" /><b id="simVoltVal">12 V</b></label>
-                    <label class="sim-mini">A<input type="range" id="simAmp" min="0" max="10" step="0.5" value="4" /><b id="simAmpVal">4.0 A</b></label>
-                    <div class="sim-meter"><div class="sim-meter-bar"><i id="simPowerBar"></i></div><b id="simWattVal">48 W</b></div>
-                  </div>
-                  <div class="sim-tool-group">
-                    <label class="sim-mini">Size<input type="range" id="simBrush" min="6" max="80" step="2" value="26" /><b id="simBrushVal">26</b></label>
-                  </div>
-                  <div class="sim-tool-group" id="simColorGroup" hidden>
-                    <input type="color" id="simColor" value="#ff2d55" title="Paint colour" />
-                  </div>
-                </div>
-                <div class="view3d-hint">click / drag = tool · white = resist · steel = scratched metal · hatch = scratch target</div>
-              </div>
-              <div class="sim-grip" id="simGrip" role="separator" aria-orientation="vertical" title="Drag to resize · double-click to reset"></div>
-              <div class="view3d-hold" id="view3dHold">
-                <canvas id="view3dCanvas"></canvas>
-                <div class="view3d-hint">drag&nbsp;=&nbsp;orbit · wheel&nbsp;=&nbsp;zoom · right-drag&nbsp;=&nbsp;pan</div>
-              </div>
+            <div class="view3d-hold" id="view3dHold">
+              <canvas id="view3dCanvas"></canvas>
+              <div class="view3d-hint">drag&nbsp;=&nbsp;orbit · wheel&nbsp;=&nbsp;zoom · right-drag&nbsp;=&nbsp;pan</div>
             </div>
           </div>
 

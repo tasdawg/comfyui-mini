@@ -151,7 +151,7 @@ export const state = {
     stencil: 0,
     brushSize: 26,
     paintColor: '#ff2d55',
-    splitPct: 50,   // horizontal split between the plate pane and the 3D pane
+    splitPct: 50,   // horizontal split between the stencil pane and the etch pane (D-40)
     hatchVisible: true,   // D-39: show/hide the hatch preview card
     w: 0,
     h: 0,

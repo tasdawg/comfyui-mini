@@ -263,13 +263,13 @@ export function initSimControls() {
   cv.addEventListener('pointerup', endDrag);
   cv.addEventListener('pointercancel', endDrag);
 
-  /* ---------- horizontal split grip (plate | 3D) ---------- */
-  const grip = $('simGrip'), pane = $('simPane'), split = $('simSplit');
-  if (grip && pane && split) {
+  /* ---------- horizontal split grip (stencil | etch, D-40) ---------- */
+  const grip = $('stageGrip'), stagePane = $('canvasStage'), split = $('canvasSplit');
+  if (grip && stagePane && split) {
     let dragging = false;
     const applySplit = pct => {
       state.sim.splitPct = pct;
-      pane.style.width = pct + '%';
+      stagePane.style.width = pct + '%';
     };
     applySplit(state.sim.splitPct); // honour the stored split on load
     grip.addEventListener('pointerdown', e => {

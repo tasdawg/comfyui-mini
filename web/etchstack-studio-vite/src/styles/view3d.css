@@ -50,15 +50,46 @@
   white-space: nowrap;
 }
 
-/* Etch bench split (D-24) — the 2D plate and the 3D hold sit side by side in
-   one flex row; the grip between them resizes horizontally (sim-controls.js
-   sets #simPane width in %). Stacks vertically on phones. */
-.sim-split {
+/* Stage split (D-40) — the stencil canvas and the etch-bench plate sit side
+   by side in one flex row inside .stage-row; the grip between them resizes
+   horizontally (sim-controls.js sets #canvasStage width in %). Stacks
+   vertically on phones. */
+.canvas-split {
   display: flex;
-  flex: 1;
-  min-height: 420px;
   align-items: stretch;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 380px;
 }
+.canvas-split > .canvas-stage {
+  flex: 0 0 auto;
+  width: 50%;
+  min-width: 140px;
+}
+.canvas-split > .sim-pane {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 140px;
+}
+
+/* Small corner labels marking the two sections of the stage */
+.pane-tag {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-2);
+  background: rgba(9, 9, 11, 0.72);
+  border: 1px solid var(--border);
+  padding: 3px 8px;
+  border-radius: 6px;
+  pointer-events: none;
+}
+.pane-tag-right { left: auto; right: 8px; }
 
 .sim-pane {
   position: relative;
@@ -177,9 +208,10 @@
 .sim-meters .sim-meter { margin: 0; }
 
 @media (max-width: 760px) {
-  .sim-split { flex-direction: column; }
+  .canvas-split { flex-direction: column; }
   .sim-grip { display: none; }
-  .sim-pane { width: 100% !important; min-height: 320px; }
+  .canvas-split > .canvas-stage,
+  .canvas-split > .sim-pane { width: 100% !important; min-height: 320px; }
 }
 #simHatchCanvas {
   display: block;
@@ -299,14 +331,10 @@
 .canvas-stage.draw-mode { cursor: crosshair; }
 .canvas-stage.draw-mode #mainCanvas { cursor: crosshair; }
 
-/* Etch bench in tab 1 (D-32: permanent home — the 3D tab is gone) — the
-   card keeps its bench layout with a sane fixed height inside the stage
-   column instead of the workbench's flex stretch. */
+/* 3D relief card in tab 1 (D-40: the etch plate moved up into the stage
+   split) — sane fixed height inside the stage column instead of the
+   workbench's flex stretch. */
 .stage-scroll .view3d-main {
   flex: 0 0 auto;
   min-height: 0;
-}
-.stage-scroll .view3d-main .sim-split {
-  flex: 0 0 auto;
-  min-height: 380px;
 }
